@@ -1,8 +1,9 @@
 class_name DiceController
 extends HBoxContainer
-## Manages two 6-sided dice, animated roll presentation, and randomized roll results.
+## Manages two independent 6-sided dice, animated roll presentation, and die selection state.
 
 signal roll_completed(die1: int, die2: int)
+signal die_selected(die_index: int)
 
 @export var die_1_path: NodePath
 @export var die_2_path: NodePath
@@ -27,9 +28,15 @@ func setup(p_die_1: DiceFace, p_die_2: DiceFace, p_sound: SoundManager = null) -
 	die_2 = p_die_2
 	sound_manager = p_sound
 	if die_1 != null:
-		die_1.set_value(4)
+		die_1.die_index = 1
+		die_1.set_value(1)
+		if not die_1.die_clicked.is_connected(_on_die_clicked):
+			die_1.die_clicked.connect(_on_die_clicked)
 	if die_2 != null:
-		die_2.set_value(4)
+		die_2.die_index = 2
+		die_2.set_value(6)
+		if not die_2.die_clicked.is_connected(_on_die_clicked):
+			die_2.die_clicked.connect(_on_die_clicked)
 
 
 func set_accent_color(color: Color) -> void:
@@ -41,6 +48,40 @@ func set_accent_color(color: Color) -> void:
 		die_2.queue_redraw()
 
 
+func sync_turn_state(dice_turn: DiceTurnController, allow_choice: bool) -> void:
+	if dice_turn == null:
+		return
+	if dice_turn.die1_value > 0 and die_1 != null:
+		die_1.set_value(dice_turn.die1_value)
+	if dice_turn.die2_value > 0 and die_2 != null:
+		die_2.set_value(dice_turn.die2_value)
+
+	var d1_clickable := allow_choice and dice_turn.can_consume_die(1) and dice_turn.active_die_index != 1
+	var d2_clickable := allow_choice and dice_turn.can_consume_die(2) and dice_turn.active_die_index != 2
+
+	if die_1 != null:
+		die_1.set_turn_visual_state(
+			dice_turn.active_die_index == 1,
+			dice_turn.die1_completed,
+			dice_turn.die1_forfeited,
+			d1_clickable
+		)
+	if die_2 != null:
+		die_2.set_turn_visual_state(
+			dice_turn.active_die_index == 2,
+			dice_turn.die2_completed,
+			dice_turn.die2_forfeited,
+			d2_clickable
+		)
+
+
+func reset_for_new_turn() -> void:
+	if die_1 != null:
+		die_1.set_turn_visual_state(false, false, false, false)
+	if die_2 != null:
+		die_2.set_turn_visual_state(false, false, false, false)
+
+
 func is_rolling() -> bool:
 	return _is_rolling
 
@@ -49,6 +90,7 @@ func roll_dice(forced_d1: int = 0, forced_d2: int = 0) -> void:
 	if _is_rolling:
 		return
 	_is_rolling = true
+	reset_for_new_turn()
 
 	var final_d1 := forced_d1 if forced_d1 >= 1 and forced_d1 <= 6 else _rng.randi_range(1, 6)
 	var final_d2 := forced_d2 if forced_d2 >= 1 and forced_d2 <= 6 else _rng.randi_range(1, 6)
@@ -56,9 +98,7 @@ func roll_dice(forced_d1: int = 0, forced_d2: int = 0) -> void:
 	if sound_manager != null:
 		sound_manager.play_dice_roll()
 
-	# Crisp 6-frame tumble animation with scale & rotation bounce
-	var ticks := 6
-	for i in range(ticks):
+	for i in range(6):
 		if die_1 != null:
 			die_1.set_value(_rng.randi_range(1, 6))
 			die_1.rotation = _rng.randf_range(-0.16, 0.16)
@@ -85,3 +125,7 @@ func roll_dice(forced_d1: int = 0, forced_d2: int = 0) -> void:
 	await get_tree().create_timer(0.08).timeout
 	_is_rolling = false
 	roll_completed.emit(final_d1, final_d2)
+
+
+func _on_die_clicked(idx: int) -> void:
+	die_selected.emit(idx)

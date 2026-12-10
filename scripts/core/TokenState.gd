@@ -1,6 +1,6 @@
 class_name TokenState
 extends RefCounted
-## Pure gameplay data model for a single board token.
+## Pure gameplay data model for a single board token/coin.
 
 enum LocationState {
 	BASE,
@@ -13,7 +13,7 @@ var owner_id: int = 0
 var seat_index: int = 0
 var token_index: int = 0
 var state: LocationState = LocationState.BASE
-var progress: int = -1 # -1 = in base; 0..max_progress = index on player's path
+var progress: int = -1 # -1 = in staging base; 0..48 = index along player's route
 
 
 func _init(p_owner_id: int = 0, p_seat_index: int = 0, p_token_index: int = 0) -> void:
@@ -30,12 +30,9 @@ func reset_to_base() -> void:
 
 
 func get_board_coord(board: BoardDefinition) -> Vector2i:
-	match state:
-		LocationState.BASE:
-			return board.get_base_slot_coord(seat_index, token_index)
-		LocationState.ACTIVE, LocationState.HOME:
-			return board.get_coord_at_progress(seat_index, progress)
-	return Vector2i(-1, -1)
+	if state == LocationState.BASE:
+		return Vector2i(-1, -1)
+	return board.get_coord_at_progress(seat_index, progress)
 
 
 func is_in_base() -> bool:

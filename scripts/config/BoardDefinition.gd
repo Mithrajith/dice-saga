@@ -1,109 +1,149 @@
 class_name BoardDefinition
 extends Resource
-## Data-driven, renderer-independent board geometry for AshtaArena.
+## Authoritative 7x7 Ashta Chamma board geometry and route definition.
 ##
-## IMPORTANT: This default 7x7 layout is a clearly labelled configurable
-## prototype layout inspired by Ashta Chamma mechanics, NOT an authenticated
-## historical/traditional board layout. All coordinates and routes are stored
-## as data and can be swapped without modifying gameplay or rendering code.
+## Coordinate convention:
+## - Grid has 7 rows (0..6, top to bottom) and 7 columns (0..6, left to right).
+## - Logic stores Vector2i(col, row) for Godot 2D compatibility; helper rc(row, col)
+##   converts zero-based (row, col) coordinates directly to Vector2i(col, row).
+## - Base staging areas sit adjacent outside the 4 middle edge starting squares
+##   (modeled with negative/7 coordinates for renderer mapping, never used as route cells).
 
-@export var layout_name: String = "AshtaArena Configurable Prototype (7x7)"
-@export var is_authenticated_traditional_board: bool = false
+@export var layout_name: String = "Ashta Chamma Traditional 7x7"
+@export var is_authenticated_traditional_board: bool = true
 @export var grid_size: int = 7
 @export var cell_coordinates: Array[Vector2i] = []
-@export var home_destination: Vector2i = Vector2i(3, 3)
+@export var home_destination: Vector2i = Vector2i(3, 3) # (row=3, col=3)
 @export var safe_squares: Array[Vector2i] = []
 
-## Keyed by seat index (0..3):
-## 0 = Bottom-Left, 1 = Top-Left, 2 = Top-Right, 3 = Bottom-Right (clockwise)
+## Keyed by seat index (0..3, clockwise around the board):
+## 0 = Bottom (row 6, col 3), 1 = Left (row 3, col 0),
+## 2 = Top (row 0, col 3),    3 = Right (row 3, col 6)
 @export var player_starts: Dictionary = {}
 @export var player_paths: Dictionary = {}
-@export var home_lanes: Dictionary = {}
-@export var base_slots: Dictionary = {}
+@export var home_entry_cells: Dictionary = {}
+@export var diagonal_transitions: Dictionary = {}
 @export var seat_names: Dictionary = {}
 @export var seat_colors: Dictionary = {}
 @export var seat_accent_colors: Dictionary = {}
 
 
-static func create_default_prototype() -> BoardDefinition:
+static func rc(row: int, col: int) -> Vector2i:
+	## Converts zero-based (row, col) board coordinates to Vector2i(col, row).
+	return Vector2i(col, row)
+
+
+static func to_row_col(coord: Vector2i) -> Vector2i:
+	## Returns Vector2i(row, col) for human-readable logging/assertions.
+	return Vector2i(coord.y, coord.x)
+
+
+static func create_traditional_7x7() -> BoardDefinition:
 	var board := BoardDefinition.new()
-	board.layout_name = "AshtaArena Configurable Prototype (7x7)"
-	board.is_authenticated_traditional_board = false
+	board.layout_name = "Ashta Chamma Traditional 7x7"
+	board.is_authenticated_traditional_board = true
 	board.grid_size = 7
-	board.home_destination = Vector2i(3, 3)
+	board.home_destination = rc(3, 3)
 
 	board.cell_coordinates.clear()
-	for y in range(board.grid_size):
-		for x in range(board.grid_size):
-			board.cell_coordinates.append(Vector2i(x, y))
+	for r in range(board.grid_size):
+		for c in range(board.grid_size):
+			board.cell_coordinates.append(rc(r, c))
 
-	# 24-cell clockwise perimeter ring starting at (0,0)
-	var outer_ring: Array[Vector2i] = []
-	for x in range(7):
-		outer_ring.append(Vector2i(x, 0))
-	for y in range(1, 7):
-		outer_ring.append(Vector2i(6, y))
-	for x in range(5, -1, -1):
-		outer_ring.append(Vector2i(x, 6))
-	for y in range(5, 0, -1):
-		outer_ring.append(Vector2i(0, y))
+	# 9 X-marked safe squares using zero-based (row, col):
+	# (0,3), (1,1), (1,5), (3,0), (3,3), (3,6), (5,1), (5,5), (6,3)
+	board.safe_squares = [
+		rc(0, 3),
+		rc(1, 1),
+		rc(1, 5),
+		rc(3, 0),
+		rc(3, 3),
+		rc(3, 6),
+		rc(5, 1),
+		rc(5, 5),
+		rc(6, 3),
+	]
 
-	# Four starting squares (clockwise around perimeter)
+	# Four starting squares at the middle of each side
 	board.player_starts = {
-		0: Vector2i(2, 6),
-		1: Vector2i(0, 2),
-		2: Vector2i(4, 0),
-		3: Vector2i(6, 4),
+		0: rc(6, 3), # Bottom
+		1: rc(3, 0), # Left
+		2: rc(0, 3), # Top
+		3: rc(3, 6), # Right
 	}
 
-	# Player-specific orthogonal home lanes leading into (3, 3)
-	var lane_0: Array[Vector2i] = [Vector2i(3, 5), Vector2i(3, 4)]
-	var lane_1: Array[Vector2i] = [Vector2i(1, 3), Vector2i(2, 3)]
-	var lane_2: Array[Vector2i] = [Vector2i(3, 1), Vector2i(3, 2)]
-	var lane_3: Array[Vector2i] = [Vector2i(5, 3), Vector2i(4, 3)]
-	board.home_lanes = {
-		0: lane_0,
-		1: lane_1,
-		2: lane_2,
-		3: lane_3,
+	# Outer perimeter (24 cells) moving COUNTER-CLOCKWISE from (6,3)
+	var outer_ccw: Array[Vector2i] = [
+		rc(6, 3), rc(6, 4), rc(6, 5), rc(6, 6),
+		rc(5, 6), rc(4, 6), rc(3, 6), rc(2, 6), rc(1, 6), rc(0, 6),
+		rc(0, 5), rc(0, 4), rc(0, 3), rc(0, 2), rc(0, 1), rc(0, 0),
+		rc(1, 0), rc(2, 0), rc(3, 0), rc(4, 0), rc(5, 0), rc(6, 0),
+		rc(6, 1), rc(6, 2),
+	]
+
+	# Middle 5x5 ring (16 cells) moving CLOCKWISE from (5,1)
+	var middle_cw: Array[Vector2i] = [
+		rc(5, 1), rc(4, 1), rc(3, 1), rc(2, 1), rc(1, 1),
+		rc(1, 2), rc(1, 3), rc(1, 4), rc(1, 5),
+		rc(2, 5), rc(3, 5), rc(4, 5), rc(5, 5),
+		rc(5, 4), rc(5, 3), rc(5, 2),
+	]
+
+	# Inner 3x3 ring (8 cells) moving CLOCKWISE from (4,2)
+	var inner_cw: Array[Vector2i] = [
+		rc(4, 2), rc(3, 2), rc(2, 2), rc(2, 3),
+		rc(2, 4), rc(3, 4), rc(4, 4), rc(4, 3),
+	]
+
+	# Entry points into middle & inner rings per seat
+	var middle_entry_by_seat := {
+		0: rc(5, 1), # Bottom transitions diagonally (6,2) -> (5,1)
+		1: rc(1, 1), # Left transitions diagonally (2,0) -> (1,1)
+		2: rc(1, 5), # Top transitions diagonally (0,4) -> (1,5)
+		3: rc(5, 5), # Right transitions diagonally (4,6) -> (5,5)
+	}
+	var inner_entry_by_seat := {
+		0: rc(4, 2), # Bottom steps orthogonally (5,2) -> (4,2)
+		1: rc(2, 2), # Left steps orthogonally (2,1) -> (2,2)
+		2: rc(2, 4), # Top steps orthogonally (1,4) -> (2,4)
+		3: rc(4, 4), # Right steps orthogonally (4,5) -> (4,4)
 	}
 
-	# 2x2 inner quadrants serve as each player's 4-token base
-	var base_0: Array[Vector2i] = [Vector2i(1, 4), Vector2i(2, 4), Vector2i(1, 5), Vector2i(2, 5)]
-	var base_1: Array[Vector2i] = [Vector2i(1, 1), Vector2i(2, 1), Vector2i(1, 2), Vector2i(2, 2)]
-	var base_2: Array[Vector2i] = [Vector2i(4, 1), Vector2i(5, 1), Vector2i(4, 2), Vector2i(5, 2)]
-	var base_3: Array[Vector2i] = [Vector2i(4, 4), Vector2i(5, 4), Vector2i(4, 5), Vector2i(5, 5)]
-	board.base_slots = {
-		0: base_0,
-		1: base_1,
-		2: base_2,
-		3: base_3,
+	board.diagonal_transitions = {
+		0: [rc(6, 2), rc(5, 1)],
+		1: [rc(2, 0), rc(1, 1)],
+		2: [rc(0, 4), rc(1, 5)],
+		3: [rc(4, 6), rc(5, 5)],
 	}
 
-	# Build each seat's full clockwise route: 24 outer cells + 2 home lane cells + home (3,3)
+	board.home_entry_cells = {
+		0: rc(4, 3), # Enters HOME upward
+		1: rc(3, 2), # Enters HOME rightward
+		2: rc(2, 3), # Enters HOME downward
+		3: rc(3, 4), # Enters HOME leftward
+	}
+
 	for seat in range(4):
-		var start_coord: Vector2i = board.player_starts[seat]
-		var start_idx: int = outer_ring.find(start_coord)
 		var path: Array[Vector2i] = []
-		for offset in range(outer_ring.size()):
-			path.append(outer_ring[(start_idx + offset) % outer_ring.size()])
-		var lane: Array[Vector2i] = board.home_lanes[seat]
-		for cell in lane:
-			path.append(cell)
+
+		# 1. Outer 24 cells (counter-clockwise) starting at seat's middle edge
+		var o_start: int = outer_ccw.find(board.player_starts[seat])
+		for i in range(outer_ccw.size()):
+			path.append(outer_ccw[(o_start + i) % outer_ccw.size()])
+
+		# 2. Middle 16 cells (clockwise) starting from diagonal corner X
+		var m_start: int = middle_cw.find(middle_entry_by_seat[seat])
+		for i in range(middle_cw.size()):
+			path.append(middle_cw[(m_start + i) % middle_cw.size()])
+
+		# 3. Inner 8 cells (clockwise) ending directly adjacent to HOME
+		var i_start: int = inner_cw.find(inner_entry_by_seat[seat])
+		for i in range(inner_cw.size()):
+			path.append(inner_cw[(i_start + i) % inner_cw.size()])
+
+		# 4. Central HOME destination (3, 3)
 		path.append(board.home_destination)
 		board.player_paths[seat] = path
-
-	# 8 symmetrical safe squares marked with X: the 4 start squares + 4 outer corners
-	board.safe_squares = [
-		Vector2i(2, 6),
-		Vector2i(0, 2),
-		Vector2i(4, 0),
-		Vector2i(6, 4),
-		Vector2i(0, 6),
-		Vector2i(0, 0),
-		Vector2i(6, 0),
-		Vector2i(6, 6),
-	]
 
 	board.seat_names = {
 		0: "Crimson",
@@ -113,10 +153,10 @@ static func create_default_prototype() -> BoardDefinition:
 	}
 
 	board.seat_colors = {
-		0: Color("#C83E37"), # Rich Vermilion
-		1: Color("#1E7E7A"), # Peacock Teal
-		2: Color("#D98A1C"), # Saffron Gold
-		3: Color("#4E48A3"), # Royal Indigo
+		0: Color("#C83E37"),
+		1: Color("#1E7E7A"),
+		2: Color("#D98A1C"),
+		3: Color("#4E48A3"),
 	}
 
 	board.seat_accent_colors = {
@@ -129,16 +169,18 @@ static func create_default_prototype() -> BoardDefinition:
 	return board
 
 
+static func create_default_prototype() -> BoardDefinition:
+	return create_traditional_7x7()
+
+
 static func get_active_seats_for_player_count(player_count: int) -> Array[int]:
 	match clampi(player_count, 2, 4):
 		2:
-			# Diagonally opposite seats for balanced 2-player symmetry
-			return [0, 2]
+			return [0, 2] # Opposite sides (Bottom vs Top)
 		3:
-			# Clockwise order around the board
-			return [0, 1, 2]
+			return [0, 1, 2] # Clockwise
 		_:
-			return [0, 1, 2, 3]
+			return [0, 1, 2, 3] # Clockwise
 
 
 func is_safe_square(coord: Vector2i) -> bool:
@@ -166,30 +208,6 @@ func get_coord_at_progress(seat: int, progress: int) -> Vector2i:
 	return Vector2i(-1, -1)
 
 
-func get_base_slot_coord(seat: int, token_index: int) -> Vector2i:
-	if base_slots.has(seat):
-		var slots: Array = base_slots[seat]
-		if token_index >= 0 and token_index < slots.size():
-			return slots[token_index] as Vector2i
-	return Vector2i(-1, -1)
-
-
-func is_home_lane_cell(coord: Vector2i) -> int:
-	for seat in home_lanes.keys():
-		var lane: Array = home_lanes[seat]
-		if lane.has(coord):
-			return int(seat)
-	return -1
-
-
-func is_base_cell(coord: Vector2i) -> int:
-	for seat in base_slots.keys():
-		var slots: Array = base_slots[seat]
-		if slots.has(coord):
-			return int(seat)
-	return -1
-
-
 func get_start_seat_at(coord: Vector2i) -> int:
 	for seat in player_starts.keys():
 		if player_starts[seat] == coord:
@@ -197,26 +215,66 @@ func get_start_seat_at(coord: Vector2i) -> int:
 	return -1
 
 
+func is_middle_ring_cell(coord: Vector2i) -> bool:
+	var c := coord.x
+	var r := coord.y
+	if r < 1 or r > 5 or c < 1 or c > 5:
+		return false
+	return r == 1 or r == 5 or c == 1 or c == 5
+
+
+func is_inner_ring_cell(coord: Vector2i) -> bool:
+	var c := coord.x
+	var r := coord.y
+	if r < 2 or r > 4 or c < 2 or c > 4:
+		return false
+	return coord != home_destination
+
+
 func validate() -> Array[String]:
 	var errors: Array[String] = []
-	if cell_coordinates.size() != grid_size * grid_size:
-		errors.append("Expected %d cells, got %d" % [grid_size * grid_size, cell_coordinates.size()])
+	if cell_coordinates.size() != 49:
+		errors.append("Expected 49 cells, got %d" % cell_coordinates.size())
+	if safe_squares.size() != 9:
+		errors.append("Expected 9 safe squares, got %d" % safe_squares.size())
+
+	var expected_safe := [
+		rc(0, 3), rc(1, 1), rc(1, 5),
+		rc(3, 0), rc(3, 3), rc(3, 6),
+		rc(5, 1), rc(5, 5), rc(6, 3),
+	]
+	for es in expected_safe:
+		if not safe_squares.has(es):
+			errors.append("Missing safe square at (row=%d, col=%d)" % [es.y, es.x])
 
 	for seat in range(4):
 		var path := get_path_for_seat(seat)
-		if path.is_empty():
-			errors.append("Missing path for seat %d" % seat)
+		if path.size() != 49:
+			errors.append("Seat %d expected 49-cell route, got %d" % [seat, path.size()])
 			continue
 		if path[0] != player_starts.get(seat, Vector2i(-1, -1)):
 			errors.append("Seat %d path does not begin at start square" % seat)
 		if path[path.size() - 1] != home_destination:
-			errors.append("Seat %d path does not end at home_destination" % seat)
+			errors.append("Seat %d path does not end at (3,3) HOME" % seat)
+
+		# Verify all 49 cells appear exactly once in each player's route
+		var unique: Dictionary = {}
+		for cell in path:
+			unique[cell] = true
+		if unique.size() != 49:
+			errors.append("Seat %d route does not visit all 49 unique cells" % seat)
+
+		# Verify step adjacency: 1 diagonal transition at step 23->24, orthogonal everywhere else
 		for i in range(path.size() - 1):
 			var delta := path[i + 1] - path[i]
-			if absi(delta.x) + absi(delta.y) != 1:
-				errors.append("Seat %d non-orthogonal step from %s to %s" % [seat, path[i], path[i + 1]])
-		var slots: Array = base_slots.get(seat, [])
-		if slots.size() != 4:
-			errors.append("Seat %d must have 4 base slots" % seat)
+			var manhattan := absi(delta.x) + absi(delta.y)
+			if i == 23:
+				if absi(delta.x) != 1 or absi(delta.y) != 1:
+					errors.append("Seat %d step 23->24 must be diagonal transition" % seat)
+			else:
+				if manhattan != 1:
+					errors.append("Seat %d non-orthogonal step %d->%d from %s to %s" % [
+						seat, i, i + 1, path[i], path[i + 1]
+					])
 
 	return errors

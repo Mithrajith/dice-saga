@@ -1,7 +1,7 @@
 class_name TokenController
 extends Control
 ## Spawns, positions, highlights, and animates BoardToken visuals for all players.
-## Listens to TokenState positions and delegates user selections back via signals.
+## Maps logical TokenState locations (BASE staging tabs or 7x7 grid cells) to screen positions.
 
 signal token_selected(token_id: String)
 signal token_hovered(token_id: String, is_hovering: bool)
@@ -12,9 +12,7 @@ var board_def: BoardDefinition
 var token_scene: PackedScene
 var sound_manager: SoundManager
 
-## Map: token_id -> BoardToken
 var _token_nodes: Dictionary = {}
-## Map: token_id -> TokenState
 var _token_states: Dictionary = {}
 var _all_players: Array[PlayerData] = []
 var _is_animating: bool = false
@@ -94,29 +92,26 @@ func animate_move_result(result: RuleEngine.MoveResult) -> void:
 
 	node.move_to_front()
 	var step_coords := result.move.step_coords
-	if result.move.move_type == RuleEngine.MoveOption.MoveType.ENTER:
-		if sound_manager != null:
-			sound_manager.play_token_enter()
+	if result.move.move_type == RuleEngine.MoveOption.MoveType.ENTER and sound_manager != null:
+		sound_manager.play_token_enter()
 
-	# Hop step-by-step along the logical route coordinates
-	var token_size := _compute_token_size(token.is_home())
+	var token_size := _compute_token_size(token.is_home(), false)
 	for i in range(step_coords.size()):
 		var coord := step_coords[i]
 		var dest_center := board_controller.grid_to_local_center(coord)
 		var target_pos := dest_center - token_size * 0.5
 		var tween := create_tween()
 		tween.set_parallel(true)
-		tween.tween_property(node, "position", target_pos, 0.14).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
-		tween.tween_property(node, "size", token_size, 0.14)
-		# Gentle vertical hop arc
+		tween.tween_property(node, "position", target_pos, 0.13).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+		tween.tween_property(node, "size", token_size, 0.13)
 		var hop_tween := create_tween()
-		hop_tween.tween_property(node, "scale", Vector2(1.16, 1.16), 0.07)
-		hop_tween.tween_property(node, "scale", Vector2.ONE, 0.07)
+		hop_tween.tween_property(node, "scale", Vector2(1.16, 1.16), 0.065)
+		hop_tween.tween_property(node, "scale", Vector2.ONE, 0.065)
 		await tween.finished
 		if sound_manager != null and result.move.move_type == RuleEngine.MoveOption.MoveType.ADVANCE:
 			sound_manager.play_token_step()
 
-	# Animate captured opponent tokens returning to their bases
+	# Return captured tokens smoothly back to their external START staging pads
 	if not result.captured_tokens.is_empty():
 		if sound_manager != null:
 			sound_manager.play_capture()
@@ -124,13 +119,13 @@ func animate_move_result(result: RuleEngine.MoveResult) -> void:
 		for cap in result.captured_tokens:
 			var cap_node: BoardToken = _token_nodes.get(cap.token_id, null)
 			if cap_node != null:
-				var base_coord := cap.get_board_coord(board_def)
-				var base_size := _compute_token_size(false)
-				var base_pos := board_controller.grid_to_local_center(base_coord) - base_size * 0.5
+				var base_center := board_controller.get_base_slot_local_center(cap.seat_index, cap.token_index)
+				var base_size := _compute_token_size(false, true)
+				var base_pos := base_center - base_size * 0.5
 				var tw := create_tween()
 				tw.set_parallel(true)
-				tw.tween_property(cap_node, "position", base_pos, 0.28).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-				tw.tween_property(cap_node, "size", base_size, 0.28)
+				tw.tween_property(cap_node, "position", base_pos, 0.26).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+				tw.tween_property(cap_node, "size", base_size, 0.26)
 				cap_tweens.append(tw)
 		for tw in cap_tweens:
 			if tw.is_running():
@@ -148,14 +143,21 @@ func sync_all_token_positions(smooth: bool = false) -> void:
 	if board_controller == null or board_def == null:
 		return
 
-	# Group tokens by current board cell so co-located tokens spread neatly
 	var groups: Dictionary = {}
 	for player in _all_players:
 		for t in player.tokens:
-			var coord := t.get_board_coord(board_def)
-			if not groups.has(coord):
-				groups[coord] = []
-			groups[coord].append(t)
+			if t.is_in_base():
+				var node: BoardToken = _token_nodes.get(t.token_id, null)
+				if node == null:
+					continue
+				var base_center := board_controller.get_base_slot_local_center(t.seat_index, t.token_index)
+				var base_size := _compute_token_size(false, true)
+				_place_token_node(node, base_center - base_size * 0.5, base_size, smooth)
+			else:
+				var coord := t.get_board_coord(board_def)
+				if not groups.has(coord):
+					groups[coord] = []
+				groups[coord].append(t)
 
 	var cell_size := board_controller.get_cell_size()
 	for coord in groups.keys():
@@ -169,23 +171,27 @@ func sync_all_token_positions(smooth: bool = false) -> void:
 			var node: BoardToken = _token_nodes.get(t.token_id, null)
 			if node == null:
 				continue
-			var token_size := _compute_token_size(is_home_cell or count > 1)
+			var token_size := _compute_token_size(is_home_cell or count > 1, false)
 			var offset := _compute_stack_offset(idx, count, cell_size, is_home_cell)
 			var target_pos := center + offset - token_size * 0.5
-			if smooth:
-				var tw := create_tween()
-				tw.set_parallel(true)
-				tw.tween_property(node, "position", target_pos, 0.14).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
-				tw.tween_property(node, "size", token_size, 0.14)
-			else:
-				node.size = token_size
-				node.position = target_pos
+			_place_token_node(node, target_pos, token_size, smooth)
 
 
-func _compute_token_size(compact: bool) -> Vector2:
+func _place_token_node(node: BoardToken, target_pos: Vector2, token_size: Vector2, smooth: bool) -> void:
+	if smooth:
+		var tw := create_tween()
+		tw.set_parallel(true)
+		tw.tween_property(node, "position", target_pos, 0.14).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+		tw.tween_property(node, "size", token_size, 0.14)
+	else:
+		node.size = token_size
+		node.position = target_pos
+
+
+func _compute_token_size(compact: bool, is_base_slot: bool) -> Vector2:
 	var cs := board_controller.get_cell_size() if board_controller != null else 64.0
-	var ratio := 0.40 if compact else 0.58
-	var px := clampf(cs * ratio, 18.0, 48.0)
+	var ratio := 0.36 if is_base_slot else (0.40 if compact else 0.56)
+	var px := clampf(cs * ratio, 16.0, 46.0)
 	return Vector2(px, px)
 
 
@@ -193,11 +199,10 @@ func _compute_stack_offset(idx: int, count: int, cell_size: float, is_home_cell:
 	if count <= 1 and not is_home_cell:
 		return Vector2.ZERO
 	if is_home_cell:
-		var spread := cell_size * 0.23
+		var spread := cell_size * 0.24
 		var angle := (float(idx) / float(maxi(1, count))) * TAU - PI * 0.25
 		return Vector2(cos(angle), sin(angle)) * spread
-	# Compact grid/circle spread for 2..4+ tokens on a shared track square
-	var r := cell_size * 0.19
+	var r := cell_size * 0.20
 	var ang := (float(idx) / float(count)) * TAU - PI * 0.25
 	return Vector2(cos(ang), sin(ang)) * r
 

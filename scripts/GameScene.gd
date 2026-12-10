@@ -44,6 +44,8 @@ func apply_updated_rules(rules_cfg: GameRulesConfig) -> void:
 	_rules_cfg = rules_cfg.duplicate_config()
 	if game_manager != null and game_manager.rules != null:
 		game_manager.rules = _rules_cfg
+	if ui_controller != null:
+		ui_controller.update_footer_note(_board_def, _rules_cfg)
 
 
 func _build_scene_graph() -> void:
@@ -68,8 +70,8 @@ func _build_scene_graph() -> void:
 
 
 func _connect_signals() -> void:
-	# UI -> GameScene / GameManager
 	ui_controller.roll_pressed.connect(_on_roll_pressed)
+	ui_controller.die_selected.connect(_on_die_selected)
 	ui_controller.pause_pressed.connect(_on_pause_pressed)
 	ui_controller.resume_pressed.connect(_on_resume_pressed)
 	ui_controller.restart_pressed.connect(_on_restart_pressed)
@@ -77,19 +79,16 @@ func _connect_signals() -> void:
 	ui_controller.rules_pressed.connect(func(): open_rules_requested.emit())
 	ui_controller.settings_pressed.connect(func(): open_settings_requested.emit())
 
-	# Token interaction -> Board preview & GameManager
 	token_controller.token_selected.connect(_on_token_selected)
 	token_controller.token_hovered.connect(_on_token_hovered)
 	token_controller.move_animation_completed.connect(_on_move_animation_completed)
 
-	# Dice -> GameManager
 	dice_controller.roll_completed.connect(_on_dice_roll_completed)
 
-	# GameManager -> Controllers & UI
 	game_manager.game_initialized.connect(_on_game_initialized)
 	game_manager.turn_started.connect(_on_turn_started)
 	game_manager.dice_roll_requested.connect(_on_dice_roll_requested)
-	game_manager.dice_rolled.connect(_on_dice_rolled)
+	game_manager.dice_turn_updated.connect(_on_dice_turn_updated)
 	game_manager.legal_moves_ready.connect(_on_legal_moves_ready)
 	game_manager.no_legal_moves.connect(_on_no_legal_moves)
 	game_manager.move_execution_started.connect(_on_move_execution_started)
@@ -123,6 +122,14 @@ func _on_roll_pressed() -> void:
 	game_manager.request_dice_roll()
 
 
+func _on_die_selected(die_index: int) -> void:
+	var cp := game_manager.get_current_player()
+	if cp == null or cp.is_ai():
+		return
+	if game_manager.select_active_die(die_index) and sound_manager != null:
+		sound_manager.play_ui_click()
+
+
 func _on_dice_roll_requested() -> void:
 	ui_controller.set_roll_button_enabled(false, "ROLLING...")
 	dice_controller.roll_dice()
@@ -132,10 +139,10 @@ func _on_dice_roll_completed(die1: int, die2: int) -> void:
 	game_manager.submit_dice_result(die1, die2)
 
 
-func _on_game_initialized(players: Array[PlayerData], board_def: BoardDefinition, _rules: GameRulesConfig) -> void:
+func _on_game_initialized(players: Array[PlayerData], board_def: BoardDefinition, rules: GameRulesConfig) -> void:
 	board_controller.set_board_definition(board_def)
 	token_controller.initialize_tokens(players, board_def)
-	ui_controller.initialize_players(players, board_def)
+	ui_controller.initialize_players(players, board_def, rules)
 	board_controller.clear_move_preview()
 
 
@@ -150,21 +157,26 @@ func _on_turn_started(player: PlayerData, is_bonus_roll: bool) -> void:
 		_run_ai_turn()
 
 
-func _on_dice_rolled(die1: int, die2: int, total: int) -> void:
-	ui_controller.set_dice_result(die1, die2, total, game_manager.rules)
+func _on_dice_turn_updated(dice_turn: DiceTurnController) -> void:
+	var cp := game_manager.get_current_player()
+	var is_human_selecting := (
+		cp != null and not cp.is_ai()
+		and game_manager.state == GameManager.GameState.SELECTING_TOKEN
+	)
+	ui_controller.sync_dice_turn(dice_turn, game_manager.rules, is_human_selecting)
 
 
-func _on_legal_moves_ready(moves: Array[RuleEngine.MoveOption]) -> void:
+func _on_legal_moves_ready(moves: Array[RuleEngine.MoveOption], _active_die_index: int) -> void:
 	var cp := game_manager.get_current_player()
 	if cp != null and cp.is_ai():
 		ui_controller.set_roll_button_enabled(false, "AI MOVING...")
 		_run_ai_select_move(cp, moves)
 	else:
-		ui_controller.set_roll_button_enabled(false, "PICK TOKEN")
+		ui_controller.set_roll_button_enabled(false, "PICK COIN")
 		token_controller.set_selectable_moves(moves)
 
 
-func _on_no_legal_moves(_player: PlayerData, _dice_total: int) -> void:
+func _on_no_legal_moves(_player: PlayerData, _d1: int, _d2: int) -> void:
 	var gen := game_manager.match_generation
 	ui_controller.set_roll_button_enabled(false, "NO MOVES")
 	await get_tree().create_timer(0.85).timeout
@@ -256,9 +268,9 @@ func _run_ai_turn() -> void:
 		game_manager.request_dice_roll()
 
 
-func _run_ai_select_move(player: PlayerData, moves: Array[RuleEngine.MoveOption]) -> void:
+func _run_ai_select_move(player: PlayerData, _moves: Array[RuleEngine.MoveOption]) -> void:
 	var gen := game_manager.match_generation
-	await get_tree().create_timer(0.55).timeout
+	await get_tree().create_timer(0.50).timeout
 	if not is_instance_valid(game_manager) or not visible or game_manager.match_generation != gen:
 		return
 	while game_manager.is_paused:
@@ -267,8 +279,9 @@ func _run_ai_select_move(player: PlayerData, moves: Array[RuleEngine.MoveOption]
 			return
 	if game_manager.state != GameManager.GameState.SELECTING_TOKEN:
 		return
-	var chosen := AIController.choose_move(
-		player, moves, game_manager.players, _board_def, player.ai_difficulty, _ai_rng
+
+	var choice := AIController.choose_turn_action(
+		player, game_manager.dice_turn, game_manager.players, _board_def, game_manager.rules, player.ai_difficulty, _ai_rng
 	)
-	if chosen != null:
-		game_manager.execute_move(chosen)
+	if choice.get("move", null) != null:
+		game_manager.execute_move(choice["move"], int(choice.get("die_index", 0)))

@@ -1,6 +1,6 @@
 class_name RulesDialog
 extends Control
-## Modal overlay explaining AshtaArena gameplay rules and configurable prototype layout note.
+## Modal overlay explaining authoritative 7x7 Ashta Chamma routes, safe squares, and independent two-dice rules.
 
 signal closed()
 
@@ -24,7 +24,7 @@ func _build_ui() -> void:
 	add_child(center)
 
 	var card := PanelContainer.new()
-	card.custom_minimum_size = Vector2(700, 500)
+	card.custom_minimum_size = Vector2(700, 510)
 	card.add_theme_stylebox_override(
 		"panel",
 		UIThemeHelper.make_panel_style(UIThemeHelper.BG_PANEL, UIThemeHelper.GOLD, 3, 16)
@@ -36,9 +36,9 @@ func _build_ui() -> void:
 	card.add_child(vbox)
 
 	var title := Label.new()
-	title.text = "HOW TO PLAY ASHTAARENA"
+	title.text = "ASHTAARENA — TRADITIONAL 7×7 RULES"
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	title.add_theme_font_size_override("font_size", 24)
+	title.add_theme_font_size_override("font_size", 23)
 	title.add_theme_color_override("font_color", UIThemeHelper.GOLD_BRIGHT)
 	vbox.add_child(title)
 
@@ -52,28 +52,26 @@ func _build_ui() -> void:
 	body.bbcode_enabled = true
 	body.add_theme_color_override("default_color", UIThemeHelper.TEXT_LIGHT)
 	body.add_theme_font_size_override("normal_font_size", 15)
-	body.text = """[b][color=#F2CB72]1. Setup & Turn Order[/color][/b]
-• Supports 2 to 4 players. Each player commands 4 colored tokens starting inside their base.
-• Turns proceed clockwise around the 7×7 board.
+	body.text = """[b][color=#F2CB72]1. Board & Safe Squares (X)[/color][/b]
+• 7×7 traditional grid with 4 starting squares at the middle of each side: Bottom (6,3), Left (3,0), Top (0,3), and Right (3,6).
+• Nine safe squares marked with [b]X[/b] at: (0,3), (1,1), (1,5), (3,0), (3,3), (3,6), (5,1), (5,5), and (6,3).
+• Coins occupying any safe square cannot be captured.
 
-[b][color=#F2CB72]2. Two-Dice Movement[/color][/b]
-• Roll two 6-sided dice. Your movement value is the sum of both dice (2 to 12).
-• Rolling doubles does NOT grant an extra roll under default rules.
+[b][color=#F2CB72]2. Traditional Spiral Movement Route[/color][/b]
+• Coins enter at their side's middle edge and travel [b]counter-clockwise[/b] around the outer 24 cells.
+• At the corner before completing the outer loop, each player steps [b]diagonally[/b] into the 5×5 inner ring and reverses direction to move [b]clockwise[/b].
+• After circling the 5×5 and 3×3 inner rings clockwise, enter the central [b]HOME (3,3)[/b] square.
 
-[b][color=#F2CB72]3. Token Entry[/color][/b]
-• A token can enter the board from its base only when the dice total is [b]4[/b] or [b]8[/b] (configurable in Settings).
-• Entering places the token on your starting square and consumes the roll.
+[b][color=#F2CB72]3. Independent Two-Dice Movement[/color][/b]
+• Roll two 6-sided dice. [b]Dice values are NOT added together.[/b]
+• Each die provides an independent movement action (e.g. rolling 3 and 5 gives one 3-step move and one 5-step move).
+• Select an eligible coin for each die separately; click either unused die to choose which to play first.
+• Rolling doubles does NOT automatically award extra turns.
 
-[b][color=#F2CB72]4. Captures & Safe Zones (X)[/color][/b]
-• Landing on an opponent's token on a normal square captures it, returning it to its base and awarding [b]one bonus roll[/b].
-• Squares marked with [b]X[/b] are Safe Zones: tokens there cannot be captured, and safe squares do not grant bonus rolls.
-
-[b][color=#F2CB72]5. Home Lane & Victory[/color][/b]
-• After circling the outer clockwise track, enter your colored Home Lane toward the central Sanctuary.
-• You need the [b]exact[/b] dice total to land in the central Home square.
-• The first player to bring all 4 tokens Home wins!
-
-[i][color=#C9B89B]Board Note: AshtaArena uses a data-driven, configurable 7×7 prototype layout inspired by Ashta Chamma rather than an authenticated historical board layout.[/color][/i]"""
+[b][color=#F2CB72]4. Captures, Entry & Victory[/color][/b]
+• Landing on an opponent's coin on a non-safe square captures it back to its START base and awards [b]one bonus roll[/b].
+• Coin entry conditions are configurable in [b]Settings[/b] (default: Die 1 or 6, pending final rule confirmation).
+• Exact die value is required to land in central [b]HOME (3,3)[/b]. First player to bring all 4 coins HOME wins!"""
 	scroll.add_child(body)
 
 	var btn_row := HBoxContainer.new()

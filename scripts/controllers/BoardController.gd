@@ -1,9 +1,10 @@
 class_name BoardController
 extends Control
-## Renders the 7x7 AshtaArena board from a BoardDefinition and maps grid coordinates to screen positions.
-## Keeps rendering purely visual; contains no rule or turn-management logic.
+## Renders the traditional 7x7 Ashta Chamma board (cream/parchment grid, 9 X safe squares,
+## subtle inner-ring tinting, route directional arrows, and 4 external START staging bases).
+## Contains zero gameplay or rule logic.
 
-@export var board_padding: float = 18.0
+@export var outer_margin: float = 12.0
 
 var board_def: BoardDefinition
 var highlighted_dest: Vector2i = Vector2i(-1, -1)
@@ -14,12 +15,14 @@ var active_seat_highlight: int = -1
 const BG_WOOD := Color("#2B1C14")
 const GOLD_TRIM := Color("#C89B3C")
 const GOLD_LIGHT := Color("#E8CA7A")
-const PARCHMENT_A := Color("#F7EED9")
-const PARCHMENT_B := Color("#EFE3C8")
-const SAFE_BG := Color("#EBD8AD")
-const SAFE_INK := Color("#8B5E1A")
-const GRID_LINE := Color("#4A3326")
-const CHEVRON_INK := Color("#B8A17A")
+const PARCHMENT_OUTER := Color("#F7F0CE")
+const GREEN_RING_TINT := Color("#E2F2D5")
+const SAFE_CELL_BG := Color("#B8CE93")
+const HOME_CELL_BG := Color("#C8E39A")
+const GRID_LINE := Color("#1E1712")
+const SAFE_X_INK := Color("#1E1712")
+const ARROW_INK := Color("#B94832")
+const ARROW_FAINT := Color(0.72, 0.28, 0.20, 0.55)
 
 
 func set_board_definition(def: BoardDefinition) -> void:
@@ -49,10 +52,12 @@ func clear_move_preview() -> void:
 
 
 func get_board_rect() -> Rect2:
-	var min_dim: float = minf(size.x, size.y) - board_padding * 2.0
-	min_dim = maxf(min_dim, 140.0)
-	var origin := (size - Vector2(min_dim, min_dim)) * 0.5
-	return Rect2(origin, Vector2(min_dim, min_dim))
+	# Reserve ~1.1 cell widths around all 4 sides for the external START staging tabs
+	var min_dim: float = minf(size.x, size.y) - outer_margin * 2.0
+	min_dim = maxf(min_dim, 200.0)
+	var grid_dim: float = min_dim * (7.0 / 9.2)
+	var origin := (size - Vector2(grid_dim, grid_dim)) * 0.5
+	return Rect2(origin, Vector2(grid_dim, grid_dim))
 
 
 func get_cell_size() -> float:
@@ -70,8 +75,32 @@ func grid_to_local_center(coord: Vector2i) -> Vector2:
 	return get_cell_rect(coord).get_center()
 
 
-func grid_to_global_center(coord: Vector2i) -> Vector2:
-	return global_position + grid_to_local_center(coord)
+func get_staging_tab_rect(seat: int) -> Rect2:
+	var cs := get_cell_size()
+	var tab_len := cs * 1.05
+	var tab_breadth := cs * 1.18
+	match seat:
+		0: # Bottom below (row=6, col=3)
+			var cell := get_cell_rect(BoardDefinition.rc(6, 3))
+			return Rect2(cell.get_center().x - tab_breadth * 0.5, cell.end.y + 4.0, tab_breadth, tab_len)
+		1: # Left beside (row=3, col=0)
+			var cell := get_cell_rect(BoardDefinition.rc(3, 0))
+			return Rect2(cell.position.x - tab_len - 4.0, cell.get_center().y - tab_breadth * 0.5, tab_len, tab_breadth)
+		2: # Top above (row=0, col=3)
+			var cell := get_cell_rect(BoardDefinition.rc(0, 3))
+			return Rect2(cell.get_center().x - tab_breadth * 0.5, cell.position.y - tab_len - 4.0, tab_breadth, tab_len)
+		_: # Right beside (row=3, col=6)
+			var cell := get_cell_rect(BoardDefinition.rc(3, 6))
+			return Rect2(cell.end.x + 4.0, cell.get_center().y - tab_breadth * 0.5, tab_len, tab_breadth)
+
+
+func get_base_slot_local_center(seat: int, token_index: int) -> Vector2:
+	var tab := get_staging_tab_rect(seat)
+	var col := token_index % 2
+	var row := token_index / 2
+	var fx := 0.30 if col == 0 else 0.70
+	var fy := 0.30 if row == 0 else 0.70
+	return Vector2(tab.position.x + tab.size.x * fx, tab.position.y + tab.size.y * fy)
 
 
 func _notification(what: int) -> void:
@@ -86,168 +115,165 @@ func _draw() -> void:
 	var rect := get_board_rect()
 	var cs := get_cell_size()
 
-	# Outer rosewood frame + double gold inlay
-	var frame_rect := rect.grow(12.0)
-	draw_rect(frame_rect, BG_WOOD, true)
-	draw_rect(frame_rect, GOLD_TRIM, false, 3.0)
-	draw_rect(rect.grow(5.0), GOLD_LIGHT, false, 1.5)
+	# Traditional parchment frame around the 7x7 board + staging areas
+	var outer_frame := rect.grow(cs * 1.12)
+	draw_rect(outer_frame, BG_WOOD, true)
+	draw_rect(outer_frame, GOLD_TRIM, false, 3.0)
+	draw_rect(rect.grow(8.0), Color("#EFE6B8"), true)
+	draw_rect(rect.grow(8.0), GRID_LINE, false, 2.0)
 
-	# Draw each of the 7x7 cells
+	# Draw 4 external START staging bases
+	for seat in range(4):
+		_draw_staging_tab(seat, cs)
+
+	# Draw all 49 cells of the 7x7 board
 	for coord in board_def.cell_coordinates:
-		var cell_rect := get_cell_rect(coord)
-		_draw_cell(coord, cell_rect, cs)
+		_draw_cell(coord, get_cell_rect(coord), cs)
 
-	# Draw 2x2 base enclosure borders for clean grouping
-	_draw_base_enclosures(cs)
+	# Draw directional route arrows matching the authoritative reference diagram
+	_draw_route_arrows(cs)
 
-	# Draw clockwise route chevrons on the outer track
-	_draw_clockwise_route_guides(cs)
-
-	# Draw move preview path & destination ring if hovering/selecting
+	# Draw hover move preview path & destination highlight
 	_draw_move_preview(cs)
 
-	# Crisp outer grid border
-	draw_rect(rect, GRID_LINE, false, 2.5)
+	# Bold outer grid border
+	draw_rect(rect, GRID_LINE, false, 3.0)
+
+
+func _draw_staging_tab(seat: int, cs: float) -> void:
+	var tab := get_staging_tab_rect(seat)
+	var seat_col: Color = board_def.seat_colors.get(seat, GOLD_TRIM)
+	var accent: Color = board_def.seat_accent_colors.get(seat, PARCHMENT_OUTER)
+	var fill := accent.lerp(PARCHMENT_OUTER, 0.35)
+
+	draw_rect(tab, fill, true)
+	var border_w := 3.5 if seat == active_seat_highlight else 2.2
+	var border_col := GOLD_LIGHT if seat == active_seat_highlight else seat_col
+	draw_rect(tab, border_col, false, border_w)
+
+	# 4 resting pads for coins in base
+	for i in range(4):
+		var slot_c := get_base_slot_local_center(seat, i)
+		draw_circle(slot_c, cs * 0.16, seat_col.lerp(Color.WHITE, 0.72))
+		draw_arc(slot_c, cs * 0.16, 0.0, TAU, 24, seat_col, 1.4, true)
+
+	# Entry arrow from staging tab into player's start square
+	var start_coord: Vector2i = board_def.player_starts.get(seat, Vector2i(3, 6))
+	var start_c := grid_to_local_center(start_coord)
+	var tab_c := tab.get_center()
+	var dir := (start_c - tab_c).normalized()
+	var arrow_pt := (tab_c + start_c) * 0.5 + dir * (cs * 0.08)
+	_draw_arrow(arrow_pt - dir * (cs * 0.16), arrow_pt + dir * (cs * 0.12), seat_col, 2.4, cs * 0.11)
 
 
 func _draw_cell(coord: Vector2i, cell_rect: Rect2, cs: float) -> void:
 	var center := cell_rect.get_center()
-	var bg := PARCHMENT_A if (coord.x + coord.y) % 2 == 0 else PARCHMENT_B
-
-	var home_lane_seat := board_def.is_home_lane_cell(coord)
-	var base_seat := board_def.is_base_cell(coord)
-	var start_seat := board_def.get_start_seat_at(coord)
 	var is_safe := board_def.is_safe_square(coord)
 	var is_home := (coord == board_def.home_destination)
+	var start_seat := board_def.get_start_seat_at(coord)
+	var in_inner := board_def.is_middle_ring_cell(coord) or board_def.is_inner_ring_cell(coord)
 
+	var bg := PARCHMENT_OUTER
 	if is_home:
-		_draw_central_home(cell_rect, cs)
-		draw_rect(cell_rect, GRID_LINE, false, 1.5)
-		return
-
-	if home_lane_seat != -1:
-		var accent: Color = board_def.seat_accent_colors.get(home_lane_seat, PARCHMENT_A)
-		bg = accent.lerp(Color.WHITE, 0.25)
-	elif base_seat != -1:
-		var base_accent: Color = board_def.seat_accent_colors.get(base_seat, PARCHMENT_A)
-		bg = base_accent.lerp(PARCHMENT_A, 0.35)
-	elif start_seat != -1:
-		var start_accent: Color = board_def.seat_accent_colors.get(start_seat, SAFE_BG)
-		bg = start_accent.lerp(SAFE_BG, 0.35)
+		bg = HOME_CELL_BG
 	elif is_safe:
-		bg = SAFE_BG
+		bg = SAFE_CELL_BG
+	elif in_inner:
+		bg = GREEN_RING_TINT
 
 	draw_rect(cell_rect, bg, true)
-	draw_rect(cell_rect, GRID_LINE, false, 1.25)
+	draw_rect(cell_rect, GRID_LINE, false, 1.8)
 
-	# Base resting pad circle
-	if base_seat != -1:
-		var seat_col: Color = board_def.seat_colors.get(base_seat, GOLD_TRIM)
-		draw_circle(center, cs * 0.29, seat_col.lerp(Color.WHITE, 0.72))
-		draw_arc(center, cs * 0.29, 0.0, TAU, 32, seat_col, 2.0, true)
-
-	# Home lane directional chevron pointing into (3,3)
-	if home_lane_seat != -1:
-		var lane_col: Color = board_def.seat_colors.get(home_lane_seat, GOLD_TRIM)
-		var dir := Vector2(board_def.home_destination - coord).normalized()
-		_draw_chevron(center, dir, cs * 0.20, lane_col.darkened(0.1), 2.5)
-
-	# Safe square X mark
-	if is_safe:
-		_draw_safe_x(center, cs * 0.26, SAFE_INK if start_seat == -1 else Color("#5E3D12"))
-
-	# Starting square badge ring
+	# Subtle colored tint ring on the 4 starting squares so each player's entry point is unmistakable
 	if start_seat != -1:
 		var s_col: Color = board_def.seat_colors.get(start_seat, GOLD_TRIM)
-		draw_arc(center, cs * 0.39, 0.0, TAU, 32, s_col, 2.4, true)
-		# Small entry triangle indicator from base toward start square
-		var slots: Array = board_def.base_slots.get(start_seat, [])
-		if not slots.is_empty():
-			var from_dir := Vector2(coord - (slots[0] as Vector2i)).normalized()
-			var edge_pt := center - from_dir * (cs * 0.42)
-			draw_circle(edge_pt, cs * 0.065, s_col)
+		draw_rect(cell_rect.grow(-3.0), Color(s_col.r, s_col.g, s_col.b, 0.45), false, 3.0)
 
+	# Bold traditional X on all 9 safe squares: (0,3),(1,1),(1,5),(3,0),(3,3),(3,6),(5,1),(5,5),(6,3)
+	if is_safe:
+		var inset := cs * 0.04
+		var tl := cell_rect.position + Vector2(inset, inset)
+		var br := cell_rect.end - Vector2(inset, inset)
+		var tr := Vector2(br.x, tl.y)
+		var bl := Vector2(tl.x, br.y)
+		draw_line(tl, br, SAFE_X_INK, 2.2, true)
+		draw_line(tr, bl, SAFE_X_INK, 2.2, true)
 
-func _draw_central_home(cell_rect: Rect2, cs: float) -> void:
-	draw_rect(cell_rect, Color("#FFF7E2"), true)
-	var c := cell_rect.get_center()
-	var tl := cell_rect.position
-	var tr := Vector2(cell_rect.end.x, cell_rect.position.y)
-	var br := cell_rect.end
-	var bl := Vector2(cell_rect.position.x, cell_rect.end.y)
-
-	# 4 colored triangles matching each seat's home lane entry direction:
-	# Seat 0 enters from bottom, Seat 1 from left, Seat 2 from top, Seat 3 from right
-	var c0: Color = board_def.seat_colors.get(0, Color.RED).lerp(Color.WHITE, 0.28)
-	var c1: Color = board_def.seat_colors.get(1, Color.TEAL).lerp(Color.WHITE, 0.28)
-	var c2: Color = board_def.seat_colors.get(2, Color.ORANGE).lerp(Color.WHITE, 0.28)
-	var c3: Color = board_def.seat_colors.get(3, Color.BLUE).lerp(Color.WHITE, 0.28)
-
-	draw_colored_polygon(PackedVector2Array([bl, br, c]), c0)
-	draw_colored_polygon(PackedVector2Array([tl, bl, c]), c1)
-	draw_colored_polygon(PackedVector2Array([tl, tr, c]), c2)
-	draw_colored_polygon(PackedVector2Array([tr, br, c]), c3)
-
-	# Diagonal dividers & golden sanctuary lotus diamond
-	draw_line(tl, br, GRID_LINE, 1.5)
-	draw_line(tr, bl, GRID_LINE, 1.5)
-	var r := cs * 0.22
-	var diamond := PackedVector2Array([
-		c + Vector2(0, -r),
-		c + Vector2(r, 0),
-		c + Vector2(0, r),
-		c + Vector2(-r, 0),
-	])
-	draw_colored_polygon(diamond, GOLD_LIGHT)
-	draw_polyline(PackedVector2Array([diamond[0], diamond[1], diamond[2], diamond[3], diamond[0]]), GRID_LINE, 1.8)
-	draw_circle(c, cs * 0.08, GOLD_TRIM)
-
-
-func _draw_base_enclosures(cs: float) -> void:
-	for seat in range(4):
-		var slots: Array = board_def.base_slots.get(seat, [])
-		if slots.size() < 4:
-			continue
-		var min_x := 99
-		var min_y := 99
-		var max_x := -99
-		var max_y := -99
-		for s in slots:
-			var v := s as Vector2i
-			min_x = mini(min_x, v.x)
-			min_y = mini(min_y, v.y)
-			max_x = maxi(max_x, v.x)
-			max_y = maxi(max_y, v.y)
-		var tl := get_cell_rect(Vector2i(min_x, min_y)).position
-		var br := get_cell_rect(Vector2i(max_x, max_y)).end
-		var box := Rect2(tl, br - tl)
-		var seat_col: Color = board_def.seat_colors.get(seat, GOLD_TRIM)
-		var border_w := 4.0 if seat == active_seat_highlight else 2.5
-		draw_rect(box.grow(-2.0), seat_col, false, border_w)
-		if seat == active_seat_highlight:
-			draw_rect(box.grow(-5.5), GOLD_LIGHT, false, 1.6)
-		# Subtle corner diamond accent in center of 2x2 base
-		var bc := box.get_center()
-		var d := cs * 0.11
-		var mark := PackedVector2Array([
-			bc + Vector2(0, -d), bc + Vector2(d, 0), bc + Vector2(0, d), bc + Vector2(-d, 0)
+	if is_home:
+		# Clean golden central sanctuary diamond & HOME label
+		var r := cs * 0.24
+		var diamond := PackedVector2Array([
+			center + Vector2(0, -r),
+			center + Vector2(r, 0),
+			center + Vector2(0, r),
+			center + Vector2(-r, 0),
 		])
-		draw_colored_polygon(mark, seat_col.lerp(Color.WHITE, 0.35))
+		draw_colored_polygon(diamond, Color("#FFF7D6", 0.90))
+		draw_polyline(PackedVector2Array([diamond[0], diamond[1], diamond[2], diamond[3], diamond[0]]), GRID_LINE, 1.6)
+		var font := ThemeDB.fallback_font
+		var font_size := maxi(10, int(cs * 0.19))
+		var text_size := font.get_string_size("HOME", HORIZONTAL_ALIGNMENT_CENTER, -1, font_size)
+		draw_string(font, center + Vector2(-text_size.x * 0.5, font_size * 0.35), "HOME", HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, GRID_LINE)
 
 
-func _draw_clockwise_route_guides(cs: float) -> void:
-	var path0 := board_def.get_path_for_seat(0)
-	if path0.size() < 24:
-		return
-	# Draw tiny directional chevrons on the 24 outer ring edges
-	for i in range(24):
-		var a := path0[i]
-		var b := path0[(i + 1) % 24]
-		var pa := grid_to_local_center(a)
-		var pb := grid_to_local_center(b)
-		var mid := (pa + pb) * 0.5
-		var dir := (pb - pa).normalized()
-		_draw_chevron(mid, dir, cs * 0.08, CHEVRON_INK, 1.8)
+func _draw_route_arrows(cs: float) -> void:
+	# 1. Outer counter-clockwise guide arrows at representative mid-segments
+	var outer_segments := [
+		[BoardDefinition.rc(6, 4), BoardDefinition.rc(6, 5)],
+		[BoardDefinition.rc(2, 6), BoardDefinition.rc(1, 6)],
+		[BoardDefinition.rc(0, 2), BoardDefinition.rc(0, 1)],
+		[BoardDefinition.rc(4, 0), BoardDefinition.rc(5, 0)],
+	]
+	for seg in outer_segments:
+		_draw_cell_arrow(seg[0], seg[1], ARROW_FAINT, cs, 1.8)
+
+	# 2. Diagonal transitions from outer ring into 5x5 middle corners
+	for seat in range(4):
+		var pair: Array = board_def.diagonal_transitions.get(seat, [])
+		if pair.size() == 2:
+			_draw_cell_arrow(pair[0], pair[1], ARROW_INK, cs, 2.2)
+
+	# 3. 5x5 middle clockwise arrows
+	var mid_segments := [
+		[BoardDefinition.rc(4, 1), BoardDefinition.rc(3, 1)],
+		[BoardDefinition.rc(1, 2), BoardDefinition.rc(1, 3)],
+		[BoardDefinition.rc(2, 5), BoardDefinition.rc(3, 5)],
+		[BoardDefinition.rc(5, 4), BoardDefinition.rc(5, 3)],
+	]
+	for seg in mid_segments:
+		_draw_cell_arrow(seg[0], seg[1], ARROW_FAINT, cs, 1.8)
+
+	# 4. 3x3 inner clockwise arrows & final HOME entries
+	var inner_segments := [
+		[BoardDefinition.rc(4, 2), BoardDefinition.rc(3, 2)],
+		[BoardDefinition.rc(2, 2), BoardDefinition.rc(2, 3)],
+		[BoardDefinition.rc(2, 4), BoardDefinition.rc(3, 4)],
+		[BoardDefinition.rc(4, 4), BoardDefinition.rc(4, 3)],
+	]
+	for seg in inner_segments:
+		_draw_cell_arrow(seg[0], seg[1], ARROW_FAINT, cs, 1.8)
+
+	for seat in range(4):
+		var entry_cell: Vector2i = board_def.home_entry_cells.get(seat, Vector2i(-1, -1))
+		if entry_cell != Vector2i(-1, -1):
+			_draw_cell_arrow(entry_cell, board_def.home_destination, ARROW_INK, cs, 2.2)
+
+
+func _draw_cell_arrow(from_c: Vector2i, to_c: Vector2i, color: Color, cs: float, width: float) -> void:
+	var a := grid_to_local_center(from_c)
+	var b := grid_to_local_center(to_c)
+	var dir := (b - a).normalized()
+	var mid := (a + b) * 0.5
+	_draw_arrow(mid - dir * (cs * 0.22), mid + dir * (cs * 0.22), color, width, cs * 0.11)
+
+
+func _draw_arrow(from_pt: Vector2, to_pt: Vector2, color: Color, width: float, head_len: float) -> void:
+	draw_line(from_pt, to_pt, color, width, true)
+	var dir := (to_pt - from_pt).normalized()
+	var perp := Vector2(-dir.y, dir.x)
+	var left := to_pt - dir * head_len + perp * (head_len * 0.6)
+	var right := to_pt - dir * head_len - perp * (head_len * 0.6)
+	draw_polyline(PackedVector2Array([left, to_pt, right]), color, width, true)
 
 
 func _draw_move_preview(cs: float) -> void:
@@ -257,27 +283,11 @@ func _draw_move_preview(cs: float) -> void:
 			pts.append(grid_to_local_center(c))
 		if pts.size() >= 2:
 			draw_polyline(pts, GOLD_TRIM, 3.2, true)
-		for i in range(pts.size()):
-			draw_circle(pts[i], cs * 0.08, GOLD_LIGHT)
+		for p in pts:
+			draw_circle(p, cs * 0.08, GOLD_LIGHT)
 
 	if highlighted_dest != Vector2i(-1, -1):
 		var c := grid_to_local_center(highlighted_dest)
 		var ring_col := Color("#D93025") if highlighted_is_capture else Color("#D49B27")
-		draw_circle(c, cs * 0.34, Color(ring_col.r, ring_col.g, ring_col.b, 0.18))
+		draw_circle(c, cs * 0.34, Color(ring_col.r, ring_col.g, ring_col.b, 0.20))
 		draw_arc(c, cs * 0.34, 0.0, TAU, 36, ring_col, 3.2, true)
-
-
-func _draw_safe_x(center: Vector2, radius: float, color: Color) -> void:
-	var d := Vector2(radius, radius)
-	var d2 := Vector2(radius, -radius)
-	draw_line(center - d, center + d, color, 2.8, true)
-	draw_line(center - d2, center + d2, color, 2.8, true)
-	draw_circle(center, radius * 0.18, color)
-
-
-func _draw_chevron(center: Vector2, dir: Vector2, size_len: float, color: Color, width: float) -> void:
-	var perp := Vector2(-dir.y, dir.x)
-	var tip := center + dir * (size_len * 0.55)
-	var left := center - dir * (size_len * 0.45) + perp * (size_len * 0.65)
-	var right := center - dir * (size_len * 0.45) - perp * (size_len * 0.65)
-	draw_polyline(PackedVector2Array([left, tip, right]), color, width, true)

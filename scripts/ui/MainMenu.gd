@@ -179,10 +179,10 @@ func _set_player_count(count: int) -> void:
 
 	var seats := BoardDefinition.get_active_seats_for_player_count(_selected_player_count)
 	var seat_labels := {
-		0: "Bottom-Left",
-		1: "Top-Left",
-		2: "Top-Right",
-		3: "Bottom-Right",
+		0: "Bottom (6,3)",
+		1: "Left (3,0)",
+		2: "Top (0,3)",
+		3: "Right (3,6)",
 	}
 	for i in range(4):
 		var row: Dictionary = _seat_rows[i]

@@ -1,6 +1,6 @@
 class_name SettingsDialog
 extends Control
-## Modal dialog to configure GameRulesConfig options and audio mute state.
+## Modal dialog to configure GameRulesConfig options (entry rules, independent dice turn rules) and audio mute state.
 
 signal settings_saved(rules: GameRulesConfig, muted: bool)
 signal closed()
@@ -9,8 +9,9 @@ var _rules: GameRulesConfig = GameRulesConfig.new()
 var _muted: bool = false
 
 var _entry_option: OptionButton
+var _skip_unusable_cb: CheckBox
+var _choose_order_cb: CheckBox
 var _capture_bonus_cb: CheckBox
-var _doubles_bonus_cb: CheckBox
 var _exact_home_cb: CheckBox
 var _mute_cb: CheckBox
 
@@ -41,7 +42,7 @@ func _build_ui() -> void:
 	add_child(center)
 
 	var card := PanelContainer.new()
-	card.custom_minimum_size = Vector2(520, 380)
+	card.custom_minimum_size = Vector2(560, 420)
 	card.add_theme_stylebox_override(
 		"panel",
 		UIThemeHelper.make_panel_style(UIThemeHelper.BG_PANEL, UIThemeHelper.GOLD, 3, 16)
@@ -49,7 +50,7 @@ func _build_ui() -> void:
 	center.add_child(card)
 
 	var vbox := VBoxContainer.new()
-	vbox.add_theme_constant_override("separation", 14)
+	vbox.add_theme_constant_override("separation", 12)
 	card.add_child(vbox)
 
 	var title := Label.new()
@@ -59,31 +60,35 @@ func _build_ui() -> void:
 	title.add_theme_color_override("font_color", UIThemeHelper.GOLD_BRIGHT)
 	vbox.add_child(title)
 
-	# Entry total rule selector
 	var entry_row := HBoxContainer.new()
 	entry_row.add_theme_constant_override("separation", 12)
 	vbox.add_child(entry_row)
 
 	var entry_lbl := Label.new()
-	entry_lbl.text = "Token Entry Dice Totals:"
+	entry_lbl.text = "Coin Entry Rule (Configurable):"
 	entry_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	entry_lbl.add_theme_color_override("font_color", UIThemeHelper.TEXT_LIGHT)
 	entry_row.add_child(entry_lbl)
 
 	_entry_option = OptionButton.new()
-	_entry_option.add_item("Classic (4 or 8)", 0)
-	_entry_option.add_item("Fast (4, 8, or 12)", 1)
-	_entry_option.add_item("Open (2, 4, 6, 8, 10, 12)", 2)
-	_entry_option.custom_minimum_size = Vector2(210, 36)
+	_entry_option.add_item("Die 1 or 6 (Pending Confirmation)", 0)
+	_entry_option.add_item("Die 6 Only", 1)
+	_entry_option.add_item("Die 4 Only", 2)
+	_entry_option.add_item("Die 1 Only", 3)
+	_entry_option.add_item("Free Entry (Any Die 1-6)", 4)
+	_entry_option.custom_minimum_size = Vector2(250, 36)
 	entry_row.add_child(_entry_option)
 
-	_capture_bonus_cb = _make_checkbox("Grant Bonus Roll on Capture")
+	_skip_unusable_cb = _make_checkbox("If One Die Has No Legal Move, Play Remaining Die")
+	vbox.add_child(_skip_unusable_cb)
+
+	_choose_order_cb = _make_checkbox("Allow Choosing Which Die to Play First")
+	vbox.add_child(_choose_order_cb)
+
+	_capture_bonus_cb = _make_checkbox("Grant Bonus Roll on Opponent Capture")
 	vbox.add_child(_capture_bonus_cb)
 
-	_doubles_bonus_cb = _make_checkbox("Grant Bonus Roll on Doubles (House Rule)")
-	vbox.add_child(_doubles_bonus_cb)
-
-	_exact_home_cb = _make_checkbox("Require Exact Roll for Central Home")
+	_exact_home_cb = _make_checkbox("Require Exact Die Value to Enter HOME (3,3)")
 	vbox.add_child(_exact_home_cb)
 
 	_mute_cb = _make_checkbox("Mute Sound Effects")
@@ -125,15 +130,20 @@ func _make_checkbox(text_label: String) -> CheckBox:
 
 
 func _sync_controls_from_data() -> void:
-	if _rules.entry_totals == [4, 8]:
-		_entry_option.selected = 0
-	elif _rules.entry_totals == [4, 8, 12]:
+	if _rules.entry_rule_mode == GameRulesConfig.EntryRuleMode.FREE_ENTRY:
+		_entry_option.selected = 4
+	elif _rules.entry_die_values == [6]:
 		_entry_option.selected = 1
-	else:
+	elif _rules.entry_die_values == [4]:
 		_entry_option.selected = 2
+	elif _rules.entry_die_values == [1]:
+		_entry_option.selected = 3
+	else:
+		_entry_option.selected = 0
 
+	_skip_unusable_cb.button_pressed = _rules.skip_unusable_die_and_continue
+	_choose_order_cb.button_pressed = _rules.allow_choosing_die_order
 	_capture_bonus_cb.button_pressed = _rules.capture_grants_bonus_roll
-	_doubles_bonus_cb.button_pressed = _rules.doubles_grant_bonus_roll
 	_exact_home_cb.button_pressed = _rules.require_exact_home_roll
 	_mute_cb.button_pressed = _muted
 
@@ -141,13 +151,24 @@ func _sync_controls_from_data() -> void:
 func _on_save() -> void:
 	match _entry_option.selected:
 		0:
-			_rules.entry_totals = [4, 8]
+			_rules.entry_rule_mode = GameRulesConfig.EntryRuleMode.SPECIFIC_VALUES
+			_rules.entry_die_values = [1, 6]
 		1:
-			_rules.entry_totals = [4, 8, 12]
+			_rules.entry_rule_mode = GameRulesConfig.EntryRuleMode.SPECIFIC_VALUES
+			_rules.entry_die_values = [6]
+		2:
+			_rules.entry_rule_mode = GameRulesConfig.EntryRuleMode.SPECIFIC_VALUES
+			_rules.entry_die_values = [4]
+		3:
+			_rules.entry_rule_mode = GameRulesConfig.EntryRuleMode.SPECIFIC_VALUES
+			_rules.entry_die_values = [1]
 		_:
-			_rules.entry_totals = [2, 4, 6, 8, 10, 12]
+			_rules.entry_rule_mode = GameRulesConfig.EntryRuleMode.FREE_ENTRY
+			_rules.entry_die_values = [1, 2, 3, 4, 5, 6]
+
+	_rules.skip_unusable_die_and_continue = _skip_unusable_cb.button_pressed
+	_rules.allow_choosing_die_order = _choose_order_cb.button_pressed
 	_rules.capture_grants_bonus_roll = _capture_bonus_cb.button_pressed
-	_rules.doubles_grant_bonus_roll = _doubles_bonus_cb.button_pressed
 	_rules.require_exact_home_roll = _exact_home_cb.button_pressed
 	_muted = _mute_cb.button_pressed
 	visible = false

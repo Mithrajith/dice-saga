@@ -1,8 +1,10 @@
-[gd_scene load_steps=2 format=3]
+[gd_scene format=3 uid="uid://ghe71tysm5gu"]
 
-[ext_resource type="Script" path="res://scripts/Main.gd" id="1_main"]
+[ext_resource type="Script" uid="uid://jb51wlfwoe6r" path="res://scripts/Main.gd" id="1_main"]
+[ext_resource type="PackedScene" path="res://scenes/components/BoardToken.tscn" id="2_0bbpv"]
+[ext_resource type="PackedScene" path="res://scenes/components/DiceFace.tscn" id="3_rarhs"]
 
-[node name="Main" type="Control"]
+[node name="Main" type="Control" unique_id=1394474474]
 layout_mode = 3
 anchors_preset = 15
 anchor_right = 1.0
@@ -10,3 +12,13 @@ anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
 script = ExtResource("1_main")
+
+[node name="BoardToken" parent="." unique_id=848892322 instance=ExtResource("2_0bbpv")]
+layout_mode = 0
+
+[node name="DiceFace" parent="." unique_id=380039707 instance=ExtResource("3_rarhs")]
+layout_mode = 0
+offset_left = 184.0
+offset_top = 196.0
+offset_right = 252.0
+offset_bottom = 264.0

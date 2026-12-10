@@ -1,9 +1,10 @@
 class_name UIController
 extends Control
 ## Coordinates all HUD elements on the Game Screen: 4 player panels, turn banner,
-## dice tray & roll button, status notifications, pause overlay, and victory screen.
+## independent two-dice tray & roll button, status notifications, pause overlay, and victory screen.
 
 signal roll_pressed()
+signal die_selected(die_index: int)
 signal pause_pressed()
 signal resume_pressed()
 signal restart_pressed()
@@ -11,12 +12,14 @@ signal main_menu_pressed()
 signal rules_pressed()
 signal settings_pressed()
 
-var _panels_by_seat: Dictionary = {} # seat_index (0..3) -> PlayerPanel
+var _panels_by_seat: Dictionary = {}
 var _turn_banner_panel: PanelContainer
 var _turn_swatch: ColorRect
 var _turn_title: Label
 var _status_label: Label
-var _dice_total_label: Label
+var _dice_status_label: Label
+var _dice_hint_label: Label
+var _footer_note: Label
 var _roll_button: Button
 var _dice_controller: DiceController
 var _board_host: Control
@@ -37,7 +40,6 @@ func build_game_hud(
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_dice_controller = dice_ctrl
 
-	# Rich dark teak backdrop
 	var bg := ColorRect.new()
 	bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	bg.color = UIThemeHelper.BG_DEEP
@@ -55,20 +57,18 @@ func build_game_hud(
 	hbox.add_theme_constant_override("separation", 18)
 	margin.add_child(hbox)
 
-	# LEFT COLUMN: Seat 1 (Top-Left), Controls, Seat 0 (Bottom-Left)
+	# LEFT COLUMN: Seat 1 (Left), Utility Card, Seat 0 (Bottom)
 	var left_col := VBoxContainer.new()
 	left_col.custom_minimum_size = Vector2(262, 0)
 	left_col.add_theme_constant_override("separation", 12)
 	hbox.add_child(left_col)
 
-	var p1 := _create_seat_panel(1, board_def)
-	left_col.add_child(p1)
+	left_col.add_child(_create_seat_panel(1, board_def))
 
 	var left_spacer := Control.new()
 	left_spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	left_col.add_child(left_spacer)
 
-	# Utility Buttons Card in left middle
 	var util_card := PanelContainer.new()
 	util_card.add_theme_stylebox_override("panel", UIThemeHelper.make_panel_style(UIThemeHelper.BG_PANEL, UIThemeHelper.BORDER_DARK, 1))
 	left_col.add_child(util_card)
@@ -105,10 +105,9 @@ func build_game_hud(
 	left_spacer_b.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	left_col.add_child(left_spacer_b)
 
-	var p0 := _create_seat_panel(0, board_def)
-	left_col.add_child(p0)
+	left_col.add_child(_create_seat_panel(0, board_def))
 
-	# CENTER COLUMN: Active turn banner + 7x7 Board + Status bar
+	# CENTER COLUMN: Active turn banner + 7x7 Board + Footer note
 	var center_col := VBoxContainer.new()
 	center_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	center_col.add_theme_constant_override("separation", 8)
@@ -152,37 +151,35 @@ func build_game_hud(
 	_board_host.add_child(board_ctrl)
 	_board_host.add_child(token_ctrl)
 
-	var footer_note := Label.new()
-	footer_note.text = "%s  •  Safe Squares marked X  •  Enter on 4 or 8" % board_def.layout_name
-	footer_note.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	footer_note.add_theme_font_size_override("font_size", 12)
-	footer_note.add_theme_color_override("font_color", UIThemeHelper.TEXT_MUTED)
-	center_col.add_child(footer_note)
+	_footer_note = Label.new()
+	_footer_note.text = "%s  •  9 Safe X Squares  •  Independent Two-Dice Actions" % board_def.layout_name
+	_footer_note.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_footer_note.add_theme_font_size_override("font_size", 12)
+	_footer_note.add_theme_color_override("font_color", UIThemeHelper.TEXT_MUTED)
+	center_col.add_child(_footer_note)
 
-	# RIGHT COLUMN: Seat 2 (Top-Right), Dice Tray, Seat 3 (Bottom-Right)
+	# RIGHT COLUMN: Seat 2 (Top), Independent Dice Tray, Seat 3 (Right)
 	var right_col := VBoxContainer.new()
 	right_col.custom_minimum_size = Vector2(262, 0)
 	right_col.add_theme_constant_override("separation", 12)
 	hbox.add_child(right_col)
 
-	var p2 := _create_seat_panel(2, board_def)
-	right_col.add_child(p2)
+	right_col.add_child(_create_seat_panel(2, board_def))
 
 	var right_spacer_t := Control.new()
 	right_spacer_t.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	right_col.add_child(right_spacer_t)
 
-	# Dice Tray Card
 	var dice_card := PanelContainer.new()
 	dice_card.add_theme_stylebox_override("panel", UIThemeHelper.make_panel_style(UIThemeHelper.BG_CARD, UIThemeHelper.GOLD, 2, 14))
 	right_col.add_child(dice_card)
 
 	var dice_vbox := VBoxContainer.new()
-	dice_vbox.add_theme_constant_override("separation", 10)
+	dice_vbox.add_theme_constant_override("separation", 8)
 	dice_card.add_child(dice_vbox)
 
 	var dice_hdr := Label.new()
-	dice_hdr.text = "TWO DICE"
+	dice_hdr.text = "INDEPENDENT DICE"
 	dice_hdr.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	dice_hdr.add_theme_font_size_override("font_size", 13)
 	dice_hdr.add_theme_color_override("font_color", UIThemeHelper.TEXT_MUTED)
@@ -199,18 +196,26 @@ func build_game_hud(
 	dice_ctrl.add_child(d1)
 	dice_ctrl.add_child(d2)
 	dice_ctrl.setup(d1, d2)
+	dice_ctrl.die_selected.connect(func(idx: int): die_selected.emit(idx))
 	dice_center.add_child(dice_ctrl)
 
-	_dice_total_label = Label.new()
-	_dice_total_label.text = "Roll to begin"
-	_dice_total_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_dice_total_label.add_theme_font_size_override("font_size", 15)
-	_dice_total_label.add_theme_color_override("font_color", UIThemeHelper.GOLD_BRIGHT)
-	dice_vbox.add_child(_dice_total_label)
+	_dice_status_label = Label.new()
+	_dice_status_label.text = "Roll to begin"
+	_dice_status_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_dice_status_label.add_theme_font_size_override("font_size", 14)
+	_dice_status_label.add_theme_color_override("font_color", UIThemeHelper.GOLD_BRIGHT)
+	dice_vbox.add_child(_dice_status_label)
+
+	_dice_hint_label = Label.new()
+	_dice_hint_label.text = "Each die moves separately"
+	_dice_hint_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_dice_hint_label.add_theme_font_size_override("font_size", 11)
+	_dice_hint_label.add_theme_color_override("font_color", UIThemeHelper.TEXT_MUTED)
+	dice_vbox.add_child(_dice_hint_label)
 
 	_roll_button = Button.new()
 	_roll_button.text = "ROLL DICE"
-	_roll_button.custom_minimum_size = Vector2(0, 48)
+	_roll_button.custom_minimum_size = Vector2(0, 46)
 	_roll_button.add_theme_font_size_override("font_size", 17)
 	UIThemeHelper.apply_button_theme(_roll_button, true)
 	_roll_button.pressed.connect(func(): roll_pressed.emit())
@@ -220,8 +225,7 @@ func build_game_hud(
 	right_spacer_b.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	right_col.add_child(right_spacer_b)
 
-	var p3 := _create_seat_panel(3, board_def)
-	right_col.add_child(p3)
+	right_col.add_child(_create_seat_panel(3, board_def))
 
 	_build_pause_overlay()
 	_build_victory_overlay()
@@ -237,7 +241,7 @@ func _create_seat_panel(seat: int, board_def: BoardDefinition) -> PlayerPanel:
 	return panel
 
 
-func initialize_players(players: Array[PlayerData], board_def: BoardDefinition) -> void:
+func initialize_players(players: Array[PlayerData], board_def: BoardDefinition, rules: GameRulesConfig) -> void:
 	for seat in range(4):
 		var panel: PlayerPanel = _panels_by_seat.get(seat, null)
 		if panel != null:
@@ -250,7 +254,18 @@ func initialize_players(players: Array[PlayerData], board_def: BoardDefinition) 
 		if panel != null:
 			panel.bind_player(p)
 
+	update_footer_note(board_def, rules)
 	hide_overlays()
+
+
+func update_footer_note(board_def: BoardDefinition, rules: GameRulesConfig) -> void:
+	if _footer_note != null and board_def != null and rules != null:
+		var confirm_tag := "" if rules.entry_rule_confirmed else " (Configurable)"
+		_footer_note.text = "%s  •  9 Safe X Squares  •  Entry: %s%s" % [
+			board_def.layout_name,
+			rules.get_entry_rule_label(),
+			confirm_tag
+		]
 
 
 func update_players(players: Array[PlayerData], active_player: PlayerData) -> void:
@@ -266,7 +281,9 @@ func set_active_turn(player: PlayerData, is_bonus: bool) -> void:
 	_turn_swatch.color = player.color
 	_turn_title.text = "%s%s" % [player.display_name, " (BONUS ROLL)" if is_bonus else ""]
 	_dice_controller.set_accent_color(player.color)
-	_dice_total_label.text = "Ready to roll"
+	_dice_controller.reset_for_new_turn()
+	_dice_status_label.text = "Ready to roll"
+	_dice_hint_label.text = "2 independent movement actions"
 	_roll_button.disabled = player.is_ai()
 	_roll_button.text = "AI THINKING..." if player.is_ai() else "ROLL DICE"
 
@@ -276,9 +293,38 @@ func set_roll_button_enabled(enabled: bool, label_text: String = "ROLL DICE") ->
 	_roll_button.text = label_text
 
 
-func set_dice_result(die1: int, die2: int, total: int, rules: GameRulesConfig) -> void:
-	var tag := " • ENTRY ROLL!" if rules.is_entry_roll(total) else ""
-	_dice_total_label.text = "%d + %d = %d%s" % [die1, die2, total, tag]
+func sync_dice_turn(dice_turn: DiceTurnController, rules: GameRulesConfig, is_human_selecting: bool) -> void:
+	if dice_turn == null:
+		return
+	_dice_controller.sync_turn_state(dice_turn, is_human_selecting and rules.allow_choosing_die_order)
+
+	if dice_turn.die1_value == 0:
+		return
+
+	var d1_tag := _format_die_tag(1, dice_turn.die1_value, dice_turn.die1_completed, dice_turn.die1_forfeited, dice_turn.active_die_index == 1)
+	var d2_tag := _format_die_tag(2, dice_turn.die2_value, dice_turn.die2_completed, dice_turn.die2_forfeited, dice_turn.active_die_index == 2)
+	_dice_status_label.text = "%s   |   %s" % [d1_tag, d2_tag]
+
+	if dice_turn.turn_completed:
+		_dice_hint_label.text = "Bonus roll earned!" if dice_turn.bonus_roll_earned else "Turn actions complete"
+	elif is_human_selecting and rules.allow_choosing_die_order and dice_turn.can_consume_die(1) and dice_turn.can_consume_die(2):
+		_dice_hint_label.text = "Playing Die %d (%d) — click other die to switch" % [
+			dice_turn.active_die_index, dice_turn.get_active_die_value()
+		]
+	else:
+		_dice_hint_label.text = "Playing Die %d (%d steps)" % [
+			dice_turn.active_die_index, dice_turn.get_active_die_value()
+		]
+
+
+func _format_die_tag(idx: int, val: int, completed: bool, forfeited: bool, is_active: bool) -> String:
+	if forfeited:
+		return "D%d:%d (X)" % [idx, val]
+	if completed:
+		return "D%d:%d ✓" % [idx, val]
+	if is_active:
+		return "[D%d:%d]" % [idx, val]
+	return "D%d:%d" % [idx, val]
 
 
 func set_status_message(msg: String) -> void:
@@ -296,7 +342,7 @@ func show_victory_overlay(winner: PlayerData) -> void:
 		return
 	_victory_swatch.color = winner.color
 	_victory_title.text = "%s WINS!" % winner.display_name.to_upper()
-	_victory_stats.text = "Tokens Home: %d / 4   •   Captures Made: %d   •   Rolls Taken: %d" % [
+	_victory_stats.text = "Coins Home: %d / 4   •   Captures Made: %d   •   Rolls Taken: %d" % [
 		winner.get_home_token_count(),
 		winner.captures_made,
 		winner.rolls_taken

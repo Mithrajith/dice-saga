@@ -1,7 +1,7 @@
 class_name RuleEngine
 extends RefCounted
-## Stateless, deterministic rule evaluator for AshtaArena.
-## Validates token entry, movement, safe-zone protection, captures, exact home entry, and victory.
+## Stateless, deterministic rule evaluator for AshtaArena using independent die values.
+## Completely independent of UI and rendering.
 
 
 class MoveOption extends RefCounted:
@@ -11,6 +11,7 @@ class MoveOption extends RefCounted:
 	}
 
 	var move_type: MoveType = MoveType.ADVANCE
+	var die_value: int = 0
 	var token: TokenState
 	var from_progress: int = -1
 	var to_progress: int = 0
@@ -29,6 +30,8 @@ class MoveOption extends RefCounted:
 
 class MoveResult extends RefCounted:
 	var executed: bool = false
+	var die_index: int = 0
+	var die_value: int = 0
 	var move: MoveOption
 	var captured_tokens: Array[TokenState] = []
 	var grants_bonus_roll: bool = false
@@ -39,13 +42,13 @@ class MoveResult extends RefCounted:
 static func can_token_enter(
 		token: TokenState,
 		player: PlayerData,
-		dice_total: int,
+		die_value: int,
 		board: BoardDefinition,
 		rules: GameRulesConfig
 ) -> bool:
 	if token == null or not token.is_in_base():
 		return false
-	if not rules.is_entry_roll(dice_total):
+	if not rules.is_entry_die_value(die_value):
 		return false
 	if not rules.allow_own_token_stacking:
 		var start_coord: Vector2i = board.get_coord_at_progress(player.seat_index, 0)
@@ -58,16 +61,16 @@ static func can_token_enter(
 static func can_token_move(
 		token: TokenState,
 		player: PlayerData,
-		dice_total: int,
+		die_value: int,
 		board: BoardDefinition,
 		rules: GameRulesConfig
 ) -> bool:
 	if token == null or not token.is_active():
 		return false
-	if dice_total <= 0:
+	if die_value <= 0:
 		return false
 	var max_progress: int = board.get_max_progress(player.seat_index)
-	var target_progress: int = token.progress + dice_total
+	var target_progress: int = token.progress + die_value
 	if rules.require_exact_home_roll and target_progress > max_progress:
 		return false
 	target_progress = mini(target_progress, max_progress)
@@ -99,27 +102,28 @@ static func get_capturable_tokens_at(
 	return targets
 
 
-static func get_legal_moves(
+static func get_legal_moves_for_die(
 		player: PlayerData,
 		all_players: Array[PlayerData],
-		dice_total: int,
+		die_value: int,
 		board: BoardDefinition,
 		rules: GameRulesConfig
 ) -> Array[MoveOption]:
 	var moves: Array[MoveOption] = []
-	if player == null:
+	if player == null or die_value <= 0:
 		return moves
 
 	var max_progress: int = board.get_max_progress(player.seat_index)
 
 	for token in player.tokens:
-		if can_token_enter(token, player, dice_total, board, rules):
+		if can_token_enter(token, player, die_value, board, rules):
 			var enter_move := MoveOption.new()
 			enter_move.move_type = MoveOption.MoveType.ENTER
+			enter_move.die_value = die_value
 			enter_move.token = token
 			enter_move.from_progress = -1
 			enter_move.to_progress = 0
-			enter_move.from_coord = token.get_board_coord(board)
+			enter_move.from_coord = Vector2i(-1, -1)
 			enter_move.to_coord = board.get_coord_at_progress(player.seat_index, 0)
 			enter_move.step_coords = [enter_move.to_coord]
 			enter_move.reaches_home = (0 == max_progress)
@@ -128,12 +132,13 @@ static func get_legal_moves(
 				enter_move.to_coord, player.player_id, all_players, board
 			)
 			moves.append(enter_move)
-		elif can_token_move(token, player, dice_total, board, rules):
+		elif can_token_move(token, player, die_value, board, rules):
 			var adv := MoveOption.new()
 			adv.move_type = MoveOption.MoveType.ADVANCE
+			adv.die_value = die_value
 			adv.token = token
 			adv.from_progress = token.progress
-			adv.to_progress = mini(token.progress + dice_total, max_progress)
+			adv.to_progress = mini(token.progress + die_value, max_progress)
 			adv.from_coord = token.get_board_coord(board)
 			adv.to_coord = board.get_coord_at_progress(player.seat_index, adv.to_progress)
 			var steps: Array[Vector2i] = []
@@ -150,17 +155,34 @@ static func get_legal_moves(
 	return moves
 
 
+static func validate_move_for_die(
+		move: MoveOption,
+		player: PlayerData,
+		die_value: int,
+		board: BoardDefinition,
+		rules: GameRulesConfig
+) -> bool:
+	if move == null or move.token == null or player == null:
+		return false
+	if move.token.owner_id != player.player_id:
+		return false
+	if move.die_value != die_value:
+		return false
+	if move.move_type == MoveOption.MoveType.ENTER:
+		return can_token_enter(move.token, player, die_value, board, rules)
+	return can_token_move(move.token, player, die_value, board, rules)
+
+
 static func apply_move(
 		move: MoveOption,
+		die_index: int,
 		moving_player: PlayerData,
 		all_players: Array[PlayerData],
-		die1: int,
-		die2: int,
 		board: BoardDefinition,
 		rules: GameRulesConfig
 ) -> MoveResult:
 	var result := MoveResult.new()
-	if move == null or move.token == null or moving_player == null:
+	if not validate_move_for_die(move, moving_player, move.die_value, board, rules):
 		return result
 
 	var max_progress: int = board.get_max_progress(moving_player.seat_index)
@@ -177,7 +199,6 @@ static func apply_move(
 		if move.to_progress >= max_progress:
 			token.state = TokenState.LocationState.HOME
 
-	# Resolve captures on landing square (safe squares & home destination return empty list)
 	var captured := get_capturable_tokens_at(
 		move.to_coord, moving_player.player_id, all_players, board
 	)
@@ -189,11 +210,8 @@ static func apply_move(
 	moving_player.captures_made += captured.size()
 	result.captured_tokens = captured
 
-	# Determine bonus roll strictly from configurable rules
 	var bonus := false
 	if not captured.is_empty() and rules.capture_grants_bonus_roll:
-		bonus = true
-	if die1 == die2 and rules.doubles_grant_bonus_roll:
 		bonus = true
 	if move.lands_on_safe_square and rules.safe_squares_grant_bonus_roll:
 		bonus = true
@@ -202,11 +220,13 @@ static func apply_move(
 
 	result.player_won = check_victory(moving_player, rules)
 	if result.player_won:
-		bonus = false # Match ends immediately upon victory
+		bonus = false
 
 	if bonus:
 		moving_player.bonus_rolls_earned += 1
 
+	result.die_index = die_index
+	result.die_value = move.die_value
 	result.grants_bonus_roll = bonus
 	result.move = move
 	result.executed = true
@@ -248,18 +268,22 @@ static func _build_summary(
 ) -> String:
 	var parts: Array[String] = []
 	if move.move_type == MoveOption.MoveType.ENTER:
-		parts.append("%s entered token #%d" % [player.display_name, move.token.token_index + 1])
+		parts.append("%s entered coin #%d (die %d)" % [
+			player.display_name, move.token.token_index + 1, move.die_value
+		])
 	elif move.reaches_home:
-		parts.append("%s brought token #%d home!" % [player.display_name, move.token.token_index + 1])
+		parts.append("%s brought coin #%d HOME (die %d)!" % [
+			player.display_name, move.token.token_index + 1, move.die_value
+		])
 	else:
-		parts.append("%s moved token #%d (%d steps)" % [
+		parts.append("%s moved coin #%d by %d" % [
 			player.display_name,
 			move.token.token_index + 1,
 			move.to_progress - move.from_progress
 		])
 
 	if not captured.is_empty():
-		parts.append("Captured %d opponent token(s)!" % captured.size())
+		parts.append("Captured %d opponent coin(s)!" % captured.size())
 	if bonus:
 		parts.append("Bonus roll earned!")
 	if won:
