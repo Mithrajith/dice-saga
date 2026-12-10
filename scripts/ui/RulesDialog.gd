@@ -69,12 +69,12 @@ func _build_ui() -> void:
 • Rolling doubles does NOT automatically award extra turns.
 
 [b][color=#F2CB72]4. Kill Gate, Pairing ("Jodi") & Victory[/color][/b]
-• [b]Entry from START:[/b] Roll an individual [b]1[/b] or [b]6[/b] (configurable in Settings).
+• [b]6 Coins Per Player & Entry:[/b] Each player has [b]6 coins[/b]. On an individual [b]1[/b] or [b]6[/b], the player decides whether to [b]get (enter)[/b] a new coin onto the board OR [b]move[/b] an active coin 1 or 6 steps!
 • [b]Kill to Enter Inner 5×5:[/b] Your coins must stay on the outer perimeter until your team captures at least [b]1 enemy coin[/b]. Without a kill, coins wait outside the dark-green inner ring!
-• [b]No-Kill Outer Lineup Win:[/b] If you cannot kill any enemy and line up all 4 of your coins [b]back-to-back in order[/b] right outside the inner dark-green gate, you win immediately!
+• [b]No-Kill Outer Lineup Win:[/b] If you cannot kill any enemy and line up all 6 of your coins [b]back-to-back in order[/b] right outside the inner dark-green gate, you win immediately!
 • [b]Same-Color Boxes & Pairing:[/b] Outside the 4 dark-green inner X boxes (1,1), (1,5), (5,1), (5,5), two same-color coins [b]cannot[/b] share a box. Landing two same-color coins inside one of those 4 dark-green X boxes [b]pairs[/b] them together!
 • [b]Moving & Separating Pairs:[/b] A paired duo moves together by [b]half[/b] of an even roll ([b]2→1, 4→2, 6→3, 8→4, 10→5, 12→6[/b] steps, using one even die or both dice combined). Paired coins can separate [b]only[/b] when standing on an [b]X[/b] safe square!
-• Exact roll is required to land in central [b]HOME (3,3)[/b]. First player to bring all 4 coins HOME wins!"""
+• Exact roll is required to land in central [b]HOME (3,3)[/b]. First player to bring all 6 coins HOME wins!"""
 	scroll.add_child(body)
 
 	var btn_row := HBoxContainer.new()

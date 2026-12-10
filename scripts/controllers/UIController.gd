@@ -429,8 +429,9 @@ func show_victory_overlay(winner: PlayerData, reason: String = "") -> void:
 	_victory_swatch.color = winner.color
 	_victory_title.text = "%s WINS!" % winner.display_name.to_upper()
 	_victory_reason.text = reason if not reason.is_empty() else "Match Complete"
-	_victory_stats.text = "Coins Home: %d / 4   •   Kills: %d   •   Rolls Taken: %d" % [
+	_victory_stats.text = "Coins Home: %d / %d   •   Kills: %d   •   Rolls Taken: %d" % [
 		winner.get_home_token_count(),
+		winner.tokens.size(),
 		winner.captures_made,
 		winner.rolls_taken
 	]

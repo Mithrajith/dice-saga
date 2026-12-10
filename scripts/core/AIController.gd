@@ -74,14 +74,15 @@ static func _score_move(
 		var unlock_bonus := 95.0 if not player.inner_ring_unlocked else 0.0
 		score += 115.0 * move.will_capture.size() + unlock_bonus
 
-	# When locked out of inner ring, reward lining coins back-to-back at 20..23 (and winning!)
-	if not player.inner_ring_unlocked and move.will_capture.is_empty() and move.to_progress >= 20 and move.to_progress <= 23:
+	var required_start := 24 - player.tokens.size()
+	# When locked out of inner ring, reward lining coins back-to-back at 18..23 (and winning!)
+	if not player.inner_ring_unlocked and move.will_capture.is_empty() and move.to_progress >= required_start and move.to_progress <= 23:
 		score += 30.0
 		var others_at_gate := 0
 		for t in player.tokens:
-			if t != move.token and t.is_active() and t.progress >= 20 and t.progress <= 23:
+			if t != move.token and t.is_active() and t.progress >= required_start and t.progress <= 23:
 				others_at_gate += 1
-		if others_at_gate == 3:
+		if others_at_gate == player.tokens.size() - 1:
 			score += 170.0 # Completes back-to-back outer lineup win!
 
 	if move.move_type == RuleEngine.MoveOption.MoveType.ENTER:

@@ -117,11 +117,11 @@ func test_02_player_count_selection() -> void:
 
 func test_03_four_tokens_per_player() -> void:
 	var gm := _make_manager(4)
-	var all_four := true
+	var all_six := true
 	for p in gm.players:
-		if p.tokens.size() != 4 or p.get_base_token_count() != 4:
-			all_four = false
-	_assert_true(all_four, "Each of 4 players starts with 4 coins in staging base")
+		if p.tokens.size() != 6 or p.get_base_token_count() != 6:
+			all_six = false
+	_assert_true(all_six, "Each of 4 players starts with 6 coins in staging base")
 	gm.free()
 
 
@@ -220,6 +220,19 @@ func test_entry_rules_1_or_6_and_outer_no_stacking() -> void:
 		if m.token == p0.tokens[1] and m.to_progress == 6:
 			hit_own_outer = true
 	_assert_eq(hit_own_outer, false, "Same-color coins cannot share a box outside inner dark-green X boxes")
+
+	# User choice on 1 or 6: when start (6,3) is free and player has base coins AND active coins, BOTH Get (Enter) and Move are legal!
+	p0.tokens[0].progress = 4
+	p0.tokens[1].reset_to_base()
+	var choice_moves := RuleEngine.get_legal_moves_for_die(p0, gm.players, 6, gm.board, gm.rules)
+	var has_enter_opt := false
+	var has_move_opt := false
+	for cm in choice_moves:
+		if cm.move_type == RuleEngine.MoveOption.MoveType.ENTER:
+			has_enter_opt = true
+		elif cm.move_type == RuleEngine.MoveOption.MoveType.ADVANCE_SINGLE and cm.token == p0.tokens[0]:
+			has_move_opt = true
+	_assert_true(has_enter_opt and has_move_opt, "On 1 or 6, user can decide between Get (Enter) and Move")
 	gm.free()
 
 
@@ -275,7 +288,7 @@ func test_kill_gate_required_for_inner_5x5_ring() -> void:
 
 
 func test_outer_back_to_back_lineup_victory() -> void:
-	# Case 1: 4 coins lined up back-to-back outside inner gate (20,21,22,23) WITHOUT a kill -> WIN!
+	# Case 1: All 6 coins lined up back-to-back outside inner gate (18,19,20,21,22,23) WITHOUT a kill -> WIN!
 	var gm := _make_manager(2)
 	var p0 := gm.players[0]
 	p0.inner_ring_unlocked = false
@@ -286,27 +299,30 @@ func test_outer_back_to_back_lineup_victory() -> void:
 	p0.tokens[2].state = TokenState.LocationState.ACTIVE
 	p0.tokens[2].progress = 21
 	p0.tokens[3].state = TokenState.LocationState.ACTIVE
-	p0.tokens[3].progress = 18 # Needs 2 to reach 20 (back-to-back {20,21,22,23})
+	p0.tokens[3].progress = 20
+	p0.tokens[4].state = TokenState.LocationState.ACTIVE
+	p0.tokens[4].progress = 19
+	p0.tokens[5].state = TokenState.LocationState.ACTIVE
+	p0.tokens[5].progress = 16 # Needs 2 to reach 18 (back-to-back {18,19,20,21,22,23})
 
-	# Not consecutive yet (18,21,22,23)
-	_assert_eq(RuleEngine.check_outer_lineup_victory(p0, gm.rules), false, "Non-consecutive {18,21,22,23} is not a win")
+	_assert_eq(RuleEngine.check_outer_lineup_victory(p0, gm.rules), false, "Non-consecutive {16,19,20,21,22,23} is not a win")
 
 	gm.request_dice_roll()
-	gm.submit_dice_result(2, 5) # Die 1 (2) moves coin 3 from 18 -> 20
-	_assert_true(gm.select_token_for_move("p0_t3"), "Coin 3 moves to 20 completing {20,21,22,23}")
-	_assert_eq(RuleEngine.check_outer_lineup_victory(p0, gm.rules), true, "Back-to-back {20,21,22,23} with no kill triggers outer lineup victory")
+	gm.submit_dice_result(2, 5) # Die 1 (2) moves coin 5 from 16 -> 18
+	_assert_true(gm.select_token_for_move("p0_t5"), "Coin 5 moves to 18 completing {18..23}")
+	_assert_eq(RuleEngine.check_outer_lineup_victory(p0, gm.rules), true, "Back-to-back {18..23} with no kill triggers outer lineup victory")
 	_assert_eq(gm.state, GameManager.GameState.GAME_OVER, "Game transitions to GAME_OVER on outer lineup victory")
 	_assert_eq(gm.winner, p0, "Winner declared as P0")
 	gm.free()
 
-	# Case 2: Same {20,21,22,23} positions when inner_ring_unlocked == true -> NOT a win (must enter 5x5 & reach HOME)
+	# Case 2: Same {18..23} positions when inner_ring_unlocked == true -> NOT a win (must enter 5x5 & reach HOME)
 	var gm_unlocked := _make_manager(2)
 	var u0 := gm_unlocked.players[0]
 	u0.inner_ring_unlocked = true
-	for i in range(4):
+	for i in range(6):
 		u0.tokens[i].state = TokenState.LocationState.ACTIVE
-		u0.tokens[i].progress = 20 + i
-	_assert_eq(RuleEngine.check_outer_lineup_victory(u0, gm_unlocked.rules), false, "With kill unlocked, {20,21,22,23} does not auto-win")
+		u0.tokens[i].progress = 18 + i
+	_assert_eq(RuleEngine.check_outer_lineup_victory(u0, gm_unlocked.rules), false, "With kill unlocked, {18..23} does not auto-win")
 	_assert_eq(RuleEngine.check_victory(u0, gm_unlocked.rules), false, "Must reach HOME (3,3) once inner ring is unlocked")
 	gm_unlocked.free()
 
@@ -490,17 +506,17 @@ func test_victory_detection_on_first_die() -> void:
 	var gm := _make_manager(2)
 	var p0 := gm.players[0]
 	p0.inner_ring_unlocked = true
-	for i in range(3):
+	for i in range(5):
 		p0.tokens[i].state = TokenState.LocationState.HOME
 		p0.tokens[i].progress = 48
-	p0.tokens[3].state = TokenState.LocationState.ACTIVE
-	p0.tokens[3].progress = 46
+	p0.tokens[5].state = TokenState.LocationState.ACTIVE
+	p0.tokens[5].progress = 46
 
 	gm.request_dice_roll()
 	gm.submit_dice_result(2, 5)
-	gm.select_token_for_move("p0_t3")
+	gm.select_token_for_move("p0_t5")
 
-	_assert_eq(gm.state, GameManager.GameState.GAME_OVER, "Game ends immediately when 4th coin reaches HOME")
+	_assert_eq(gm.state, GameManager.GameState.GAME_OVER, "Game ends immediately when 6th coin reaches HOME")
 	_assert_eq(gm.winner, p0, "Winner declared as P0")
 	_assert_eq(gm.request_dice_roll(), false, "Further rolls blocked after victory")
 	gm.free()
@@ -520,20 +536,20 @@ func test_game_restart() -> void:
 	var gm := _make_manager(2)
 	var p0 := gm.players[0]
 	p0.inner_ring_unlocked = true
-	for i in range(3):
+	for i in range(5):
 		p0.tokens[i].state = TokenState.LocationState.HOME
 		p0.tokens[i].progress = 48
-	p0.tokens[3].state = TokenState.LocationState.ACTIVE
-	p0.tokens[3].progress = 47
+	p0.tokens[5].state = TokenState.LocationState.ACTIVE
+	p0.tokens[5].progress = 47
 	gm.request_dice_roll()
 	gm.submit_dice_result(1, 3)
-	gm.select_token_for_move("p0_t3")
+	gm.select_token_for_move("p0_t5")
 
 	gm.restart_game()
 	_assert_eq(gm.state, GameManager.GameState.WAITING_FOR_ROLL, "Restart resets state")
 	_assert_eq(gm.winner, null, "Restart clears winner")
 	_assert_eq(gm.players[0].inner_ring_unlocked, false, "Restart re-locks inner 5x5 ring")
-	_assert_eq(gm.players[0].get_base_token_count(), 4, "Restart resets all 4 coins to base")
+	_assert_eq(gm.players[0].get_base_token_count(), 6, "Restart resets all 6 coins to base")
 	gm.free()
 
 
@@ -579,8 +595,8 @@ func test_full_4p_simulated_match_to_victory() -> void:
 				break
 			gm.execute_move(choice["move"], int(choice["die_index"]))
 
-	_assert_eq(gm.state, GameManager.GameState.GAME_OVER, "Full 4-player match with kill-gate & pairing finishes cleanly (rolls=%d)" % rolls)
-	_assert_true(gm.winner != null and RuleEngine.check_victory(gm.winner, gm.rules), "Winner satisfies valid victory condition (4 HOME or 4 back-to-back outer gate)")
+	_assert_eq(gm.state, GameManager.GameState.GAME_OVER, "Full 4-player 6-coin match with kill-gate & pairing finishes cleanly (rolls=%d)" % rolls)
+	_assert_true(gm.winner != null and RuleEngine.check_victory(gm.winner, gm.rules), "Winner satisfies valid victory condition (6 HOME or 6 back-to-back outer gate)")
 	gm.free()
 
 

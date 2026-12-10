@@ -80,7 +80,7 @@ func _build_ui() -> void:
 	_entry_option.custom_minimum_size = Vector2(250, 36)
 	entry_row.add_child(_entry_option)
 
-	_outer_lineup_win_cb = _make_checkbox("Win if 4 Coins Stand Back-to-Back Outside Gate (No Kill)")
+	_outer_lineup_win_cb = _make_checkbox("Win if All Coins Stand Back-to-Back Outside Gate (No Kill)")
 	vbox.add_child(_outer_lineup_win_cb)
 
 	_skip_unusable_cb = _make_checkbox("If One Die Has No Legal Move, Play Remaining Die")

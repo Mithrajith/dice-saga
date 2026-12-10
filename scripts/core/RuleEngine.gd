@@ -564,7 +564,7 @@ static func _build_summary(
 		parts.append("Bonus roll!")
 	if won:
 		if won_by_outer_lineup:
-			parts.append("%s WINS (4 coins lined up outside gate)!" % player.display_name)
+			parts.append("%s WINS (%d coins lined up outside gate)!" % [player.display_name, player.tokens.size()])
 		else:
 			parts.append("%s WINS!" % player.display_name)
 	return " ".join(parts)
