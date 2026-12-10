@@ -1,6 +1,6 @@
 class_name BoardToken
 extends Control
-## Visual representation of a single game token with layered enamel polish, selection halo, and click/hover input.
+## Visual representation of a single game coin (or paired duo badge) using Kenney icons.
 
 signal clicked(token_id: String)
 signal hovered(token_id: String, is_hovering: bool)
@@ -10,6 +10,7 @@ var token_number: int = 1
 var base_color: Color = Color("#C83E37")
 var accent_color: Color = Color("#F5D0CD")
 var is_selectable: bool = false
+var is_paired: bool = false
 var is_hovered: bool = false
 var _pulse_time: float = 0.0
 var _target_scale: float = 1.0
@@ -28,6 +29,12 @@ func configure(p_token_id: String, p_number: int, p_color: Color, p_accent: Colo
 	base_color = p_color
 	accent_color = p_accent
 	queue_redraw()
+
+
+func set_paired(paired: bool) -> void:
+	if is_paired != paired:
+		is_paired = paired
+		queue_redraw()
 
 
 func set_selectable(selectable: bool) -> void:
@@ -79,32 +86,31 @@ func _update_target_scale() -> void:
 
 func _draw() -> void:
 	var center := size * 0.5
-	var radius := minf(size.x, size.y) * 0.42
+	var radius := minf(size.x, size.y) * 0.43
 
-	# Pulsing gold selection halo when eligible to move
 	if is_selectable:
 		var pulse := 0.5 + 0.5 * sin(_pulse_time)
 		var halo_r := radius * (1.20 + 0.14 * pulse)
-		var halo_col := Color("#F4C44E", 0.55 + 0.35 * pulse)
-		draw_circle(center, halo_r, Color("#F4C44E", 0.18))
+		var halo_col := Color("#F4C44E", 0.58 + 0.35 * pulse)
+		draw_circle(center, halo_r, Color("#F4C44E", 0.20))
 		draw_arc(center, halo_r, 0.0, TAU, 32, halo_col, 2.8, true)
 
 	# Drop shadow
-	draw_circle(center + Vector2(0.0, 2.5), radius, Color(0.08, 0.04, 0.02, 0.42))
+	draw_circle(center + Vector2(0.0, 2.5), radius, Color(0.08, 0.04, 0.02, 0.45))
 
-	# Dark walnut outer rim
-	draw_circle(center, radius, Color("#2A1B12"))
+	# Outer rim (gold ring for paired coins, dark walnut for single coins)
+	draw_circle(center, radius, Color("#E9BA4B") if is_paired else Color("#2A1B12"))
 
-	# Rich enamel body
+	# Enamel disc
 	var body_col := base_color.lightened(0.10) if is_hovered and is_selectable else base_color
-	draw_circle(center, radius * 0.86, body_col)
+	draw_circle(center, radius * 0.85, body_col)
+	draw_arc(center, radius * 0.78, 0.0, TAU, 28, Color("#F4D47C") if is_paired else Color("#2A1B12"), 1.5, true)
 
-	# Specular top highlight
-	draw_circle(center - Vector2(radius * 0.16, radius * 0.18), radius * 0.42, body_col.lightened(0.28))
-
-	# Gold filigree inner ring
-	draw_arc(center, radius * 0.62, 0.0, TAU, 28, Color("#F4D47C"), 1.7, true)
-
-	# Center jewel dot
-	draw_circle(center, radius * 0.24, accent_color)
-	draw_arc(center, radius * 0.24, 0.0, TAU, 20, Color("#2A1B12"), 1.1, true)
+	# Kenney board-game pawn/pawns icon centered on the coin medallion
+	var tex := AssetLibrary.get_paired_coin_icon() if is_paired else AssetLibrary.get_single_coin_icon()
+	if tex != null:
+		var icon_sz := Vector2(radius * 1.15, radius * 1.15)
+		var icon_rect := Rect2(center - icon_sz * 0.5, icon_sz)
+		draw_texture_rect(tex, icon_rect, false, Color("#FFFDF6"))
+	else:
+		draw_circle(center, radius * 0.24, accent_color)

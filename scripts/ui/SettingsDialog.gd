@@ -9,6 +9,7 @@ var _rules: GameRulesConfig = GameRulesConfig.new()
 var _muted: bool = false
 
 var _entry_option: OptionButton
+var _outer_lineup_win_cb: CheckBox
 var _skip_unusable_cb: CheckBox
 var _choose_order_cb: CheckBox
 var _capture_bonus_cb: CheckBox
@@ -71,13 +72,16 @@ func _build_ui() -> void:
 	entry_row.add_child(entry_lbl)
 
 	_entry_option = OptionButton.new()
-	_entry_option.add_item("Die 1 or 6 (Pending Confirmation)", 0)
+	_entry_option.add_item("Die 1 or 6 (Standard)", 0)
 	_entry_option.add_item("Die 6 Only", 1)
 	_entry_option.add_item("Die 4 Only", 2)
 	_entry_option.add_item("Die 1 Only", 3)
 	_entry_option.add_item("Free Entry (Any Die 1-6)", 4)
 	_entry_option.custom_minimum_size = Vector2(250, 36)
 	entry_row.add_child(_entry_option)
+
+	_outer_lineup_win_cb = _make_checkbox("Win if 4 Coins Stand Back-to-Back Outside Gate (No Kill)")
+	vbox.add_child(_outer_lineup_win_cb)
 
 	_skip_unusable_cb = _make_checkbox("If One Die Has No Legal Move, Play Remaining Die")
 	vbox.add_child(_skip_unusable_cb)
@@ -141,6 +145,7 @@ func _sync_controls_from_data() -> void:
 	else:
 		_entry_option.selected = 0
 
+	_outer_lineup_win_cb.button_pressed = _rules.allow_outer_lineup_win
 	_skip_unusable_cb.button_pressed = _rules.skip_unusable_die_and_continue
 	_choose_order_cb.button_pressed = _rules.allow_choosing_die_order
 	_capture_bonus_cb.button_pressed = _rules.capture_grants_bonus_roll
@@ -166,6 +171,7 @@ func _on_save() -> void:
 			_rules.entry_rule_mode = GameRulesConfig.EntryRuleMode.FREE_ENTRY
 			_rules.entry_die_values = [1, 2, 3, 4, 5, 6]
 
+	_rules.allow_outer_lineup_win = _outer_lineup_win_cb.button_pressed
 	_rules.skip_unusable_die_and_continue = _skip_unusable_cb.button_pressed
 	_rules.allow_choosing_die_order = _choose_order_cb.button_pressed
 	_rules.capture_grants_bonus_roll = _capture_bonus_cb.button_pressed

@@ -18,6 +18,7 @@ const GOLD_LIGHT := Color("#E8CA7A")
 const PARCHMENT_OUTER := Color("#F7F0CE")
 const GREEN_RING_TINT := Color("#E2F2D5")
 const SAFE_CELL_BG := Color("#B8CE93")
+const DARK_GREEN_X_BG := Color("#7FA858")
 const HOME_CELL_BG := Color("#C8E39A")
 const GRID_LINE := Color("#1E1712")
 const SAFE_X_INK := Color("#1E1712")
@@ -52,10 +53,10 @@ func clear_move_preview() -> void:
 
 
 func get_board_rect() -> Rect2:
-	# Reserve ~1.1 cell widths around all 4 sides for the external START staging tabs
+	# Reserve ~1.15 cell widths around all 4 sides for the external 6-coin START staging tabs
 	var min_dim: float = minf(size.x, size.y) - outer_margin * 2.0
 	min_dim = maxf(min_dim, 200.0)
-	var grid_dim: float = min_dim * (7.0 / 9.2)
+	var grid_dim: float = min_dim * (7.0 / 9.35)
 	var origin := (size - Vector2(grid_dim, grid_dim)) * 0.5
 	return Rect2(origin, Vector2(grid_dim, grid_dim))
 
@@ -77,8 +78,8 @@ func grid_to_local_center(coord: Vector2i) -> Vector2:
 
 func get_staging_tab_rect(seat: int) -> Rect2:
 	var cs := get_cell_size()
-	var tab_len := cs * 1.05
-	var tab_breadth := cs * 1.18
+	var tab_len := cs * 1.06
+	var tab_breadth := cs * 1.62
 	match seat:
 		0: # Bottom below (row=6, col=3)
 			var cell := get_cell_rect(BoardDefinition.rc(6, 3))
@@ -96,10 +97,19 @@ func get_staging_tab_rect(seat: int) -> Rect2:
 
 func get_base_slot_local_center(seat: int, token_index: int) -> Vector2:
 	var tab := get_staging_tab_rect(seat)
-	var col := token_index % 2
-	var row := token_index / 2
-	var fx := 0.30 if col == 0 else 0.70
-	var fy := 0.30 if row == 0 else 0.70
+	# Horizontal 3x2 grid for Top/Bottom tabs; Vertical 2x3 grid for Left/Right tabs (6 coins)
+	var fx: float
+	var fy: float
+	if seat == 0 or seat == 2:
+		var col := token_index % 3
+		var row := token_index / 3
+		fx = [0.22, 0.50, 0.78][col]
+		fy = 0.30 if row == 0 else 0.70
+	else:
+		var col := token_index % 2
+		var row := token_index / 2
+		fx = 0.30 if col == 0 else 0.70
+		fy = [0.22, 0.50, 0.78][row]
 	return Vector2(tab.position.x + tab.size.x * fx, tab.position.y + tab.size.y * fy)
 
 
@@ -151,11 +161,11 @@ func _draw_staging_tab(seat: int, cs: float) -> void:
 	var border_col := GOLD_LIGHT if seat == active_seat_highlight else seat_col
 	draw_rect(tab, border_col, false, border_w)
 
-	# 4 resting pads for coins in base
-	for i in range(4):
+	# 6 resting pads for coins in base
+	for i in range(6):
 		var slot_c := get_base_slot_local_center(seat, i)
-		draw_circle(slot_c, cs * 0.16, seat_col.lerp(Color.WHITE, 0.72))
-		draw_arc(slot_c, cs * 0.16, 0.0, TAU, 24, seat_col, 1.4, true)
+		draw_circle(slot_c, cs * 0.14, seat_col.lerp(Color.WHITE, 0.72))
+		draw_arc(slot_c, cs * 0.14, 0.0, TAU, 24, seat_col, 1.4, true)
 
 	# Entry arrow from staging tab into player's start square
 	var start_coord: Vector2i = board_def.player_starts.get(seat, Vector2i(3, 6))
@@ -169,6 +179,7 @@ func _draw_staging_tab(seat: int, cs: float) -> void:
 func _draw_cell(coord: Vector2i, cell_rect: Rect2, cs: float) -> void:
 	var center := cell_rect.get_center()
 	var is_safe := board_def.is_safe_square(coord)
+	var is_inner_pair_box := board_def.is_inner_pairing_box(coord)
 	var is_home := (coord == board_def.home_destination)
 	var start_seat := board_def.get_start_seat_at(coord)
 	var in_inner := board_def.is_middle_ring_cell(coord) or board_def.is_inner_ring_cell(coord)
@@ -176,6 +187,8 @@ func _draw_cell(coord: Vector2i, cell_rect: Rect2, cs: float) -> void:
 	var bg := PARCHMENT_OUTER
 	if is_home:
 		bg = HOME_CELL_BG
+	elif is_inner_pair_box:
+		bg = DARK_GREEN_X_BG
 	elif is_safe:
 		bg = SAFE_CELL_BG
 	elif in_inner:
@@ -200,20 +213,24 @@ func _draw_cell(coord: Vector2i, cell_rect: Rect2, cs: float) -> void:
 		draw_line(tr, bl, SAFE_X_INK, 2.2, true)
 
 	if is_home:
-		# Clean golden central sanctuary diamond & HOME label
-		var r := cs * 0.24
+		var r := cs * 0.28
 		var diamond := PackedVector2Array([
 			center + Vector2(0, -r),
 			center + Vector2(r, 0),
 			center + Vector2(0, r),
 			center + Vector2(-r, 0),
 		])
-		draw_colored_polygon(diamond, Color("#FFF7D6", 0.90))
+		draw_colored_polygon(diamond, Color("#FFF7D6", 0.92))
 		draw_polyline(PackedVector2Array([diamond[0], diamond[1], diamond[2], diamond[3], diamond[0]]), GRID_LINE, 1.6)
-		var font := ThemeDB.fallback_font
-		var font_size := maxi(10, int(cs * 0.19))
-		var text_size := font.get_string_size("HOME", HORIZONTAL_ALIGNMENT_CENTER, -1, font_size)
-		draw_string(font, center + Vector2(-text_size.x * 0.5, font_size * 0.35), "HOME", HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, GRID_LINE)
+		var crown := AssetLibrary.get_crown_icon()
+		if crown != null:
+			var icon_sz := Vector2(cs * 0.36, cs * 0.36)
+			draw_texture_rect(crown, Rect2(center - icon_sz * 0.5, icon_sz), false, Color("#8A5A12"))
+		else:
+			var font := ThemeDB.fallback_font
+			var font_size := maxi(10, int(cs * 0.19))
+			var text_size := font.get_string_size("HOME", HORIZONTAL_ALIGNMENT_CENTER, -1, font_size)
+			draw_string(font, center + Vector2(-text_size.x * 0.5, font_size * 0.35), "HOME", HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, GRID_LINE)
 
 
 func _draw_route_arrows(cs: float) -> void:

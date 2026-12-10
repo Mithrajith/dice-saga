@@ -1,7 +1,7 @@
 class_name TokenController
 extends Control
 ## Spawns, positions, highlights, and animates BoardToken visuals for all players.
-## Maps logical TokenState locations (BASE staging tabs or 7x7 grid cells) to screen positions.
+## Handles paired coin visual state, shared-cell offsets, and hop-by-hop movement tweens.
 
 signal token_selected(token_id: String)
 signal token_hovered(token_id: String, is_hovering: bool)
@@ -45,6 +45,7 @@ func initialize_tokens(players: Array[PlayerData], p_board_def: BoardDefinition)
 				node.size = Vector2(36, 36)
 
 			node.configure(t.token_id, t.token_index + 1, player.color, player.accent_color)
+			node.set_paired(t.is_paired())
 			node.clicked.connect(_on_token_clicked)
 			node.hovered.connect(_on_token_hovered)
 			add_child(node)
@@ -59,6 +60,8 @@ func set_selectable_moves(moves: Array[RuleEngine.MoveOption]) -> void:
 	for m in moves:
 		if m.token != null:
 			selectable_ids[m.token.token_id] = true
+		if m.partner_token != null and m.move_type == RuleEngine.MoveOption.MoveType.MOVE_PAIR:
+			selectable_ids[m.partner_token.token_id] = true
 
 	for tid in _token_nodes.keys():
 		var node: BoardToken = _token_nodes[tid]
@@ -84,6 +87,10 @@ func animate_move_result(result: RuleEngine.MoveResult) -> void:
 
 	var token := result.move.token
 	var node: BoardToken = _token_nodes.get(token.token_id, null)
+	var partner_node: BoardToken = null
+	if result.move.move_type == RuleEngine.MoveOption.MoveType.MOVE_PAIR and result.move.partner_token != null:
+		partner_node = _token_nodes.get(result.move.partner_token.token_id, null)
+
 	if node == null or board_controller == null:
 		sync_all_token_positions(false)
 		_is_animating = false
@@ -91,6 +98,9 @@ func animate_move_result(result: RuleEngine.MoveResult) -> void:
 		return
 
 	node.move_to_front()
+	if partner_node != null:
+		partner_node.move_to_front()
+
 	var step_coords := result.move.step_coords
 	if result.move.move_type == RuleEngine.MoveOption.MoveType.ENTER and sound_manager != null:
 		sound_manager.play_token_enter()
@@ -104,14 +114,16 @@ func animate_move_result(result: RuleEngine.MoveResult) -> void:
 		tween.set_parallel(true)
 		tween.tween_property(node, "position", target_pos, 0.13).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
 		tween.tween_property(node, "size", token_size, 0.13)
+		if partner_node != null:
+			tween.tween_property(partner_node, "position", target_pos + Vector2(3, -3), 0.13).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+			tween.tween_property(partner_node, "size", token_size, 0.13)
 		var hop_tween := create_tween()
 		hop_tween.tween_property(node, "scale", Vector2(1.16, 1.16), 0.065)
 		hop_tween.tween_property(node, "scale", Vector2.ONE, 0.065)
 		await tween.finished
-		if sound_manager != null and result.move.move_type == RuleEngine.MoveOption.MoveType.ADVANCE:
+		if sound_manager != null and result.move.move_type != RuleEngine.MoveOption.MoveType.ENTER:
 			sound_manager.play_token_step()
 
-	# Return captured tokens smoothly back to their external START staging pads
 	if not result.captured_tokens.is_empty():
 		if sound_manager != null:
 			sound_manager.play_capture()
@@ -119,6 +131,7 @@ func animate_move_result(result: RuleEngine.MoveResult) -> void:
 		for cap in result.captured_tokens:
 			var cap_node: BoardToken = _token_nodes.get(cap.token_id, null)
 			if cap_node != null:
+				cap_node.set_paired(false)
 				var base_center := board_controller.get_base_slot_local_center(cap.seat_index, cap.token_index)
 				var base_size := _compute_token_size(false, true)
 				var base_pos := base_center - base_size * 0.5
@@ -146,13 +159,16 @@ func sync_all_token_positions(smooth: bool = false) -> void:
 	var groups: Dictionary = {}
 	for player in _all_players:
 		for t in player.tokens:
+			var n: BoardToken = _token_nodes.get(t.token_id, null)
+			if n != null:
+				n.set_paired(t.is_paired())
+
 			if t.is_in_base():
-				var node: BoardToken = _token_nodes.get(t.token_id, null)
-				if node == null:
+				if n == null:
 					continue
 				var base_center := board_controller.get_base_slot_local_center(t.seat_index, t.token_index)
 				var base_size := _compute_token_size(false, true)
-				_place_token_node(node, base_center - base_size * 0.5, base_size, smooth)
+				_place_token_node(n, base_center - base_size * 0.5, base_size, smooth)
 			else:
 				var coord := t.get_board_coord(board_def)
 				if not groups.has(coord):
@@ -190,8 +206,8 @@ func _place_token_node(node: BoardToken, target_pos: Vector2, token_size: Vector
 
 func _compute_token_size(compact: bool, is_base_slot: bool) -> Vector2:
 	var cs := board_controller.get_cell_size() if board_controller != null else 64.0
-	var ratio := 0.36 if is_base_slot else (0.40 if compact else 0.56)
-	var px := clampf(cs * ratio, 16.0, 46.0)
+	var ratio := 0.33 if is_base_slot else (0.40 if compact else 0.56)
+	var px := clampf(cs * ratio, 14.0, 46.0)
 	return Vector2(px, px)
 
 
@@ -202,7 +218,7 @@ func _compute_stack_offset(idx: int, count: int, cell_size: float, is_home_cell:
 		var spread := cell_size * 0.24
 		var angle := (float(idx) / float(maxi(1, count))) * TAU - PI * 0.25
 		return Vector2(cos(angle), sin(angle)) * spread
-	var r := cell_size * 0.20
+	var r := cell_size * 0.18
 	var ang := (float(idx) / float(count)) * TAU - PI * 0.25
 	return Vector2(cos(ang), sin(ang)) * r
 

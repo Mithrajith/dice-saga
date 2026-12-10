@@ -1,7 +1,7 @@
 class_name DiceFace
 extends Control
-## Procedural vector 2D die face (1..6 pips) with active-die selection halo,
-## consumed/forfeited dimming, and click interaction for choosing die order.
+## Renders a 6-sided die face using Kenney board-game dice assets (dice_1..dice_6),
+## with active-die selection halo, consumed/forfeited dimming, and click interaction.
 
 signal die_clicked(die_index: int)
 
@@ -12,15 +12,6 @@ var is_active_die: bool = false
 var is_completed: bool = false
 var is_forfeited: bool = false
 var can_select_die: bool = false
-
-const PIP_POSITIONS := {
-	1: [Vector2(0.5, 0.5)],
-	2: [Vector2(0.28, 0.28), Vector2(0.72, 0.72)],
-	3: [Vector2(0.26, 0.26), Vector2(0.5, 0.5), Vector2(0.74, 0.74)],
-	4: [Vector2(0.28, 0.28), Vector2(0.72, 0.28), Vector2(0.28, 0.72), Vector2(0.72, 0.72)],
-	5: [Vector2(0.26, 0.26), Vector2(0.74, 0.26), Vector2(0.5, 0.5), Vector2(0.26, 0.74), Vector2(0.74, 0.74)],
-	6: [Vector2(0.28, 0.24), Vector2(0.72, 0.24), Vector2(0.28, 0.5), Vector2(0.72, 0.5), Vector2(0.28, 0.76), Vector2(0.72, 0.76)],
-}
 
 
 func _ready() -> void:
@@ -61,31 +52,24 @@ func _draw() -> void:
 	var s := minf(size.x, size.y)
 	var rect := Rect2((size - Vector2(s, s)) * 0.5, Vector2(s, s))
 
-	# Active die highlight halo
 	if is_active_die and not is_completed:
 		_draw_rounded_border(rect.grow(4.0), s * 0.22, Color("#F2CB72"), 3.2)
 
-	# Shadow
-	var shadow_rect := Rect2(rect.position + Vector2(2, 4), rect.size)
-	_draw_rounded_box(shadow_rect, s * 0.18, Color(0, 0, 0, 0.30))
+	# Dark pip backing box behind Kenney white-silhouette die texture
+	var pip_bg := rect.grow(-6.0)
+	_draw_rounded_box(pip_bg, s * 0.12, Color("#2A1B12"))
 
-	# Ivory body + border
-	_draw_rounded_box(rect, s * 0.18, Color("#FBF5E6"))
-	_draw_rounded_border(rect, s * 0.18, Color("#3B2518"), 2.4)
-	_draw_rounded_border(rect.grow(-3.5), s * 0.15, accent_color, 1.5)
+	var tex := AssetLibrary.get_dice_texture(value)
+	if tex != null:
+		draw_texture_rect(tex, rect, false, Color("#FBF5E6"))
+	else:
+		_draw_rounded_box(rect, s * 0.18, Color("#FBF5E6"))
 
-	var pips: Array = PIP_POSITIONS.get(value, PIP_POSITIONS[1])
-	var pip_radius := s * (0.115 if value == 1 else 0.088)
-	var pip_color := Color("#B8322A") if value == 1 else Color("#2A1B12")
-	for p in pips:
-		var rel: Vector2 = p
-		var pos := rect.position + Vector2(rel.x * rect.size.x, rel.y * rect.size.y)
-		draw_circle(pos, pip_radius, pip_color)
+	_draw_rounded_border(rect.grow(-1.0), s * 0.17, accent_color, 1.8)
 
-	# Subtle cross overlay if forfeited due to no legal moves
 	if is_forfeited:
-		draw_line(rect.position + Vector2(8, 8), rect.end - Vector2(8, 8), Color("#B8322A", 0.75), 3.0)
-		draw_line(Vector2(rect.end.x - 8, rect.position.y + 8), Vector2(rect.position.x + 8, rect.end.y - 8), Color("#B8322A", 0.75), 3.0)
+		draw_line(rect.position + Vector2(10, 10), rect.end - Vector2(10, 10), Color("#D93025", 0.85), 3.2)
+		draw_line(Vector2(rect.end.x - 10, rect.position.y + 10), Vector2(rect.position.x + 10, rect.end.y - 10), Color("#D93025", 0.85), 3.2)
 
 
 func _draw_rounded_box(rect: Rect2, radius: float, color: Color) -> void:

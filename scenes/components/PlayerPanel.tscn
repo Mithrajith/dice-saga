@@ -1,9 +1,11 @@
-[gd_scene load_steps=2 format=3]
+[gd_scene format=3 uid="uid://cp3wf02806s4f"]
 
-[ext_resource type="Script" path="res://scripts/ui/PlayerPanel.gd" id="1_pp"]
+[ext_resource type="Script" uid="uid://bypyfnpvtl64" path="res://scripts/ui/PlayerPanel.gd" id="1_pp"]
 
-[node name="PlayerPanel" type="PanelContainer"]
+[node name="PlayerPanel" type="PanelContainer" unique_id=1768413780]
 custom_minimum_size = Vector2(220, 108)
-offset_right = 220.0
-offset_bottom = 108.0
+offset_left = 166.0
+offset_top = 248.0
+offset_right = 386.0
+offset_bottom = 356.0
 script = ExtResource("1_pp")

@@ -9,6 +9,10 @@ layout_mode = 3
 anchors_preset = 15
 anchor_right = 1.0
 anchor_bottom = 1.0
+offset_left = 620.0
+offset_top = 218.0
+offset_right = 620.0
+offset_bottom = 218.0
 grow_horizontal = 2
 grow_vertical = 2
 script = ExtResource("1_main")
@@ -22,3 +26,15 @@ offset_left = 184.0
 offset_top = 196.0
 offset_right = 252.0
 offset_bottom = 264.0
+
+[node name="DiceFace2" parent="." unique_id=1611814459 instance=ExtResource("3_rarhs")]
+layout_mode = 1
+anchors_preset = -1
+anchor_left = -0.36600003
+anchor_top = 0.101
+anchor_right = -0.36600003
+anchor_bottom = 0.101
+offset_left = 436.48004
+offset_top = -105.72
+offset_right = 504.48004
+offset_bottom = -37.72

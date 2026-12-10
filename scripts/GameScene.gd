@@ -72,6 +72,8 @@ func _build_scene_graph() -> void:
 func _connect_signals() -> void:
 	ui_controller.roll_pressed.connect(_on_roll_pressed)
 	ui_controller.die_selected.connect(_on_die_selected)
+	ui_controller.combined_pair_pressed.connect(_on_combined_pair_pressed)
+	ui_controller.pair_choice_selected.connect(_on_pair_choice_selected)
 	ui_controller.pause_pressed.connect(_on_pause_pressed)
 	ui_controller.resume_pressed.connect(_on_resume_pressed)
 	ui_controller.restart_pressed.connect(_on_restart_pressed)
@@ -126,8 +128,27 @@ func _on_die_selected(die_index: int) -> void:
 	var cp := game_manager.get_current_player()
 	if cp == null or cp.is_ai():
 		return
+	ui_controller.clear_pair_action_choice()
 	if game_manager.select_active_die(die_index) and sound_manager != null:
 		sound_manager.play_ui_click()
+
+
+func _on_combined_pair_pressed() -> void:
+	var cp := game_manager.get_current_player()
+	if cp == null or cp.is_ai():
+		return
+	ui_controller.clear_pair_action_choice()
+	var next_idx := 1 if game_manager.dice_turn.active_die_index == 3 else 3
+	if game_manager.select_active_die(next_idx) and sound_manager != null:
+		sound_manager.play_ui_click()
+
+
+func _on_pair_choice_selected(move: RuleEngine.MoveOption) -> void:
+	var cp := game_manager.get_current_player()
+	if cp == null or cp.is_ai() or move == null:
+		return
+	board_controller.clear_move_preview()
+	game_manager.execute_move(move)
 
 
 func _on_dice_roll_requested() -> void:
@@ -188,8 +209,24 @@ func _on_token_selected(token_id: String) -> void:
 	var cp := game_manager.get_current_player()
 	if cp == null or cp.is_ai():
 		return
+	var moves := game_manager.get_moves_for_token(token_id)
+	if moves.is_empty():
+		return
+	if moves.size() == 2:
+		var pair_mv: RuleEngine.MoveOption = null
+		var split_mv: RuleEngine.MoveOption = null
+		for m in moves:
+			if m.move_type == RuleEngine.MoveOption.MoveType.MOVE_PAIR:
+				pair_mv = m
+			elif m.move_type == RuleEngine.MoveOption.MoveType.SPLIT_AND_MOVE_ONE:
+				split_mv = m
+		if pair_mv != null and split_mv != null:
+			ui_controller.show_pair_action_choice(pair_mv, split_mv)
+			return
+
+	ui_controller.clear_pair_action_choice()
 	board_controller.clear_move_preview()
-	game_manager.select_token_for_move(token_id)
+	game_manager.execute_move(moves[0])
 
 
 func _on_token_hovered(token_id: String, is_hovering: bool) -> void:
@@ -223,12 +260,12 @@ func _on_status_message_changed(message: String) -> void:
 	ui_controller.set_status_message(message)
 
 
-func _on_victory_declared(winner: PlayerData) -> void:
+func _on_victory_declared(winner: PlayerData, reason: String = "") -> void:
 	if sound_manager != null:
 		sound_manager.play_victory()
 	board_controller.clear_move_preview()
 	token_controller.clear_selectable()
-	ui_controller.show_victory_overlay(winner)
+	ui_controller.show_victory_overlay(winner, reason)
 
 
 func _on_pause_pressed() -> void:

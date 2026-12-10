@@ -23,7 +23,7 @@ signal move_execution_started(result: RuleEngine.MoveResult)
 signal move_execution_finished(result: RuleEngine.MoveResult)
 signal player_stats_updated(players: Array[PlayerData])
 signal status_message_changed(message: String)
-signal victory_declared(winner: PlayerData)
+signal victory_declared(winner: PlayerData, reason: String)
 
 var board: BoardDefinition
 var rules: GameRulesConfig
@@ -138,6 +138,12 @@ func select_active_die(die_index: int) -> bool:
 	return true
 
 
+func get_moves_for_token(token_id: String) -> Array[RuleEngine.MoveOption]:
+	if state != GameState.SELECTING_TOKEN:
+		return []
+	return dice_turn.get_moves_for_token(token_id)
+
+
 func get_move_for_token(token_id: String) -> RuleEngine.MoveOption:
 	if state != GameState.SELECTING_TOKEN:
 		return null
@@ -157,7 +163,7 @@ func execute_move(move: RuleEngine.MoveOption, die_index: int = 0) -> bool:
 	if is_paused or state != GameState.SELECTING_TOKEN:
 		return false
 
-	var target_die := die_index if die_index in [1, 2] else dice_turn.active_die_index
+	var target_die := die_index if die_index in [1, 2, 3] else dice_turn.active_die_index
 	var current_player := get_current_player()
 	var result := dice_turn.consume_die(
 		target_die, move, current_player, players, board, rules
@@ -190,8 +196,10 @@ func complete_move_animation() -> void:
 	if result.player_won:
 		state = GameState.GAME_OVER
 		winner = get_current_player()
-		status_message_changed.emit("%s wins the match!" % winner.display_name)
-		victory_declared.emit(winner)
+		var n_coins := rules.tokens_per_player
+		var reason := "%d coins lined up back-to-back outside inner 5×5 gate!" % n_coins if result.won_by_outer_lineup else "All %d coins reached central HOME (3,3)!" % n_coins
+		status_message_changed.emit("%s wins — %s" % [winner.display_name, reason])
+		victory_declared.emit(winner, reason)
 		return
 
 	if not dice_turn.turn_completed:
@@ -217,17 +225,27 @@ func complete_no_moves_pause() -> void:
 
 func _emit_selection_prompt(player: PlayerData) -> void:
 	var active_val := dice_turn.get_active_die_value()
-	var die_label := "Die %d (%d)" % [dice_turn.active_die_index, active_val]
+	var moves := dice_turn.get_active_legal_moves()
+	var has_enter := false
+	var has_advance := false
+	for m in moves:
+		if m.move_type == RuleEngine.MoveOption.MoveType.ENTER:
+			has_enter = true
+		else:
+			has_advance = true
+
+	var die_label := "Combined (%d → %d steps)" % [active_val, active_val / 2] if dice_turn.active_die_index == 3 else "Die %d (%d)" % [dice_turn.active_die_index, active_val]
+	var action_hint := "Choose coin to Get or Move" if (has_enter and has_advance) else ("Choose coin to Get" if has_enter else "Choose coin to Move")
 	var skip_note := ""
 	if dice_turn.die1_forfeited:
 		skip_note = " (Die 1 had no moves)"
 	elif dice_turn.die2_forfeited:
 		skip_note = " (Die 2 had no moves)"
 
-	status_message_changed.emit("%s — Choose coin for %s%s" % [
-		player.display_name, die_label, skip_note
+	status_message_changed.emit("%s — %s for %s%s" % [
+		player.display_name, action_hint, die_label, skip_note
 	])
-	legal_moves_ready.emit(dice_turn.get_active_legal_moves(), dice_turn.active_die_index)
+	legal_moves_ready.emit(moves, dice_turn.active_die_index)
 
 
 func _advance_after_no_moves() -> void:

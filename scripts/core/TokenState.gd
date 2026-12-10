@@ -1,6 +1,6 @@
 class_name TokenState
 extends RefCounted
-## Pure gameplay data model for a single board token/coin.
+## Pure gameplay data model for a single board token/coin, including pairing state.
 
 enum LocationState {
 	BASE,
@@ -14,6 +14,7 @@ var seat_index: int = 0
 var token_index: int = 0
 var state: LocationState = LocationState.BASE
 var progress: int = -1 # -1 = in staging base; 0..48 = index along player's route
+var paired_with_id: String = ""
 
 
 func _init(p_owner_id: int = 0, p_seat_index: int = 0, p_token_index: int = 0) -> void:
@@ -27,6 +28,15 @@ func _init(p_owner_id: int = 0, p_seat_index: int = 0, p_token_index: int = 0) -
 func reset_to_base() -> void:
 	state = LocationState.BASE
 	progress = -1
+	paired_with_id = ""
+
+
+func is_paired() -> bool:
+	return not paired_with_id.is_empty()
+
+
+func clear_pair() -> void:
+	paired_with_id = ""
 
 
 func get_board_coord(board: BoardDefinition) -> Vector2i:

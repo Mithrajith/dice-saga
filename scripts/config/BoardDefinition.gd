@@ -23,6 +23,7 @@ extends Resource
 @export var player_paths: Dictionary = {}
 @export var home_entry_cells: Dictionary = {}
 @export var diagonal_transitions: Dictionary = {}
+@export var inner_pairing_boxes: Array[Vector2i] = []
 @export var seat_names: Dictionary = {}
 @export var seat_colors: Dictionary = {}
 @export var seat_accent_colors: Dictionary = {}
@@ -62,6 +63,14 @@ static func create_traditional_7x7() -> BoardDefinition:
 		rc(5, 1),
 		rc(5, 5),
 		rc(6, 3),
+	]
+
+	# The 4 inner dark-green X boxes where same-color coins can share a box and become paired
+	board.inner_pairing_boxes = [
+		rc(1, 1),
+		rc(1, 5),
+		rc(5, 1),
+		rc(5, 5),
 	]
 
 	# Four starting squares at the middle of each side
@@ -185,6 +194,14 @@ static func get_active_seats_for_player_count(player_count: int) -> Array[int]:
 
 func is_safe_square(coord: Vector2i) -> bool:
 	return safe_squares.has(coord)
+
+
+func is_inner_pairing_box(coord: Vector2i) -> bool:
+	return inner_pairing_boxes.has(coord)
+
+
+func is_inner_zone_progress(progress: int) -> bool:
+	return progress >= 24
 
 
 func get_path_for_seat(seat: int) -> Array[Vector2i]:
